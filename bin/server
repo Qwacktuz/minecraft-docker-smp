@@ -19,7 +19,8 @@
 #                            rebuild only if the world ran in the last 7 days;
 #                            delete the image after 30 days without play
 #   bin/server prune         delete rarely visited chunks on the VPS (--dry-run)
-#   bin/server vault         copy the backups into the locked vault bucket now
+#   bin/server vault         copy the backups into the locked vault bucket now,
+#                            then trim files retention dropped 60+ days ago
 #   bin/server tofu <args>   run OpenTofu by hand with the infra secrets
 #   bin/server watchdog      deploy the idle auto-stop Worker (watchdog/, Cloudflare)
 #   bin/server web           deploy the web app (web/, Cloudflare): status page + admin
@@ -213,8 +214,8 @@ verified_backup() {
 # Copies the backup repository's files into the vault bucket. Runs on the
 # laptop (or the GitHub runner) under both secret files: it reads the backups
 # with the VPS key and writes with the vault key, which never reaches the VPS.
-# Only adds files, so R2 bucket locks can stop anything in the vault from being
-# deleted for 30 days.
+# The copy only adds files, so R2 bucket locks can stop anything in the vault
+# from being deleted for 30 days; vault_trim deletes only far older files.
 # A copy of the vault is a complete restic repository (same password).
 # R2_* and VAULT_* come from `secrets all` (SC2031: lib.sh restic() reads ./.env in a subshell).
 # shellcheck disable=SC2154,SC2031
@@ -232,6 +233,42 @@ vault_copy() {
   rclone copy "backups:$R2_BUCKET_NAME" "vault:$VAULT_BUCKET" --ignore-existing \
     --include "/config" --include "/keys/**" --include "/data/**" \
     --include "/index/**" --include "/snapshots/**" --transfers 8 --stats-one-line --stats 30s
+  vault_trim
+}
+
+# Deletes vault files that retention dropped from the backups at least
+# VAULT_TRIM_DAYS (default 60) ago, so the vault stays about the size of the
+# backups plus two months instead of growing forever. scripts/vault_trim.py
+# decides, and refuses when the backups look wiped. Its record of when each file
+# went missing lives in the vault (trim/pending.tsv, outside the locked
+# prefixes). VAULT_TRIM=0 skips it. Runs after vault_copy, under the same keys.
+# shellcheck disable=SC2154,SC2031
+vault_trim() {
+  [[ "${VAULT_TRIM:-1}" == 1 ]] || { echo "VAULT_TRIM=0: not trimming the vault."; return 0; }
+  need python3
+  local tmp status=0
+  tmp=$(mktemp -d)
+  local restic_files=(--include "/config" --include "/keys/**" --include "/data/**"
+                      --include "/index/**" --include "/snapshots/**")
+  # copyto exits 0 without a record (the first trim); then it starts empty.
+  if rclone lsf -R --files-only --fast-list "${restic_files[@]}" "backups:$R2_BUCKET_NAME" > "$tmp/source" &&
+     rclone lsf -R --files-only --fast-list "${restic_files[@]}" "vault:$VAULT_BUCKET" > "$tmp/vault" &&
+     rclone copyto "vault:$VAULT_BUCKET/trim/pending.tsv" "$tmp/pending"; then
+    [[ -f "$tmp/pending" ]] || : > "$tmp/pending"
+    python3 "$ROOT/scripts/vault_trim.py" "$tmp/source" "$tmp/vault" "$tmp/pending" \
+      "$tmp/pending.new" "$tmp/delete" || status=$?
+    if (( status == 0 )) && [[ -s "$tmp/delete" ]]; then
+      rclone delete "vault:$VAULT_BUCKET" --files-from-raw "$tmp/delete" --stats-one-line || status=$?
+    fi
+    if (( status == 0 )); then
+      rclone copyto "$tmp/pending.new" "vault:$VAULT_BUCKET/trim/pending.tsv" || status=$?
+    fi
+  else
+    status=1
+  fi
+  rm -rf "$tmp"
+  (( status == 0 )) || echo "warning: the vault was not trimmed (see above); the copy itself is complete" >&2
+  return 0
 }
 vault() {
   say "Copying the backups into the vault bucket ($VAULT_BUCKET)..."

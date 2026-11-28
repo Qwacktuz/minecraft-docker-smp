@@ -182,8 +182,11 @@ On the VPS, `stop` does these in order, and stops at any failure with the VPS st
 6. Copies the backup repository into the **vault** bucket from your laptop. That
    needs `rclone`, which devenv provides.
 
-The vault only ever gains files. R2 bucket locks keep them for 30 days, and the VPS
-has no key for it, so even a compromised server can't destroy the backups. Copy
+The copy only ever adds files. R2 bucket locks keep them for 30 days, and the VPS
+has no key for it, so even a compromised server can't destroy the backups. So the
+vault doesn't grow forever, the same step then deletes files that retention
+dropped from the backups at least 60 days earlier, and refuses when the backups
+look wiped ([docs/backup.md](docs/backup.md#how-the-vault-is-trimmed)). Copy
 again any time with `server vault`. Restoring from the vault:
 [docs/backup.md](docs/backup.md#restore-from-the-vault).
 

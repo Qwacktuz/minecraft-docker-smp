@@ -407,7 +407,7 @@ Checking, restoring and undoing.
    server backups
    ```
 
-2. **Laptop:** The vault also has snapshots retention removed from R2:
+2. **Laptop:** The vault also has snapshots retention removed from R2 in the last 60 days:
 
    ```bash
    server backups --vault
@@ -507,7 +507,7 @@ Checking, restoring and undoing.
 
 *When:* server backups fails or lists nothing, and server check reports damage.
 
-1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world.
+1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world. Until this is sorted, put VAULT_TRIM=0 in front of every server vault and server stop, so the vault keeps everything it has.
 2. **Laptop:** Confirm the vault has the world:
 
    ```bash
@@ -532,7 +532,7 @@ Checking, restoring and undoing.
    server start vps
    ```
 
-> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. See docs/backup.md#restore-from-the-vault.
+> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. The vault's own trim refuses while the backups look empty, and only removes files that were gone from the backups for 60 days. See docs/backup.md#restore-from-the-vault.
 
 ## Pruning
 

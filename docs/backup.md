@@ -77,7 +77,7 @@ anything.
 
 The newest 3 safety backups keep the `pre-restore` tag, and retention keeps
 tagged snapshots (`PRUNE_RESTIC_RETENTION` in compose.yml). Older ones fall back
-to normal retention; the vault keeps them all.
+to normal retention; the vault keeps them for another 60 days.
 
 ## Select a recovery point by hand
 
@@ -147,8 +147,35 @@ sops exec-env secrets/infra.enc.env 'sops exec-env secrets/app.enc.env "
 
 `server backups --vault`, `server check --vault` and `server drill` read the vault
 without this. To restore from it, copy it back with `rclone`, or point a restore at it the same
-way. The vault never deletes anything, so it also holds snapshots that retention
-has already removed from the backup bucket.
+way. The vault also holds the snapshots that retention removed from the backup
+bucket in the last 60 days.
+
+### How the vault is trimmed
+
+Every vault copy (`server vault`, and each `server stop`) ends with a trim, so
+the vault stays about the size of the backups plus two months of history
+instead of growing forever (`vault_trim` in `bin/server`,
+`scripts/vault_trim.py`):
+
+1. It lists the backup bucket and the vault, and records in the vault, in
+   `trim/pending.tsv`, when each vault file under `data/`, `index/` or
+   `snapshots/` was first seen missing from the backups. `config` and `keys/`
+   are never trimmed.
+2. A file missing for **60 days** in a row (`VAULT_TRIM_DAYS`, must be over the
+   30-day lock) is deleted. Restic's files never change, and a prune drops a
+   snapshot, the packs only it used and their indexes together, so they leave
+   the vault together too. A file back in the backups leaves the record.
+3. It refuses, deleting nothing and leaving the record as it was, when the
+   backup bucket has no restic config, keys, data or snapshots, or when more
+   than half of the vault's data files (`VAULT_TRIM_MAX_PERCENT`, default 50)
+   would go at once. A refusal only warns: the copy itself is complete.
+
+So a wiped backup bucket never empties the vault, and anything an attacker with
+the VPS key removes properly (`restic forget --prune`) stays in the vault for
+60 days. **If you suspect the backups were tampered with, run every stop and
+`server vault` with `VAULT_TRIM=0`** until it's sorted. After a big prune that
+the guard refuses, check the vault (`server check 10 --vault`), then allow it
+once: `VAULT_TRIM_MAX_PERCENT=100 server vault`.
 
 ## Checking the backups
 
