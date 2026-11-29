@@ -167,6 +167,9 @@ elif name == "rclone":
         print(json.dumps({"count": 3, "bytes": 1000 + len(args[-1])}))
     if args[:1] == ["copyto"] and args[2].endswith("/storage.json"):
         Path(os.environ["MOCK_LOG"] + ".storage").write_text(Path(args[1]).read_text())
+        # The VPS key is scoped to its buckets: rclone must not try CreateBucket first.
+        Path(os.environ["MOCK_LOG"] + ".storage-no-check").write_text(
+            os.environ.get("RCLONE_CONFIG_BACKUPS_NO_CHECK_BUCKET", ""))
     if args[:1] == ["delete"]:
         listed = args[args.index("--files-from-raw") + 1]
         Path(os.environ["MOCK_LOG"] + ".deleted").write_text(Path(listed).read_text())
@@ -367,6 +370,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(sizes, ["backups:backups", "vault:cactuz-mc-vault", "backups:pub", "backups:web-bucket"])
         upload = calls[self.find(calls, "/storage.json")[-1]]["argv"]
         self.assertEqual(upload[-1], "backups:web-bucket/storage.json")
+        self.assertEqual(Path(f"{self.log}.storage-no-check").read_text(), "true")
         self.assertLess(self.find(calls, "rclone copy backups:")[0], self.find(calls, "rclone size")[0])
 
     def test_vault_storage_report_skips_what_it_cannot_measure(self):

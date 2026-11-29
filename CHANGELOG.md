@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: the bucket sizes upload without CreateBucket (2026-11-29)
+
+- `server vault` failed to publish `storage.json` with `403 AccessDenied` on
+  `CreateBucket`: the `backups` remote in `bin/server` was only ever read from
+  before, and lacked `no_check_bucket`, so rclone tried to create the web
+  bucket before uploading, which the bucket-scoped key may not do. It now sets
+  `RCLONE_CONFIG_BACKUPS_NO_CHECK_BUCKET=true`, like the vault remote.
+
 ## Unreleased: the map is stored once (2026-11-29)
 
 - `publish-map.sh` no longer uploads the map a second time as
