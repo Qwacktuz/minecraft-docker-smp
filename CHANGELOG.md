@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: rclone without the config-file notice (2026-11-29)
+
+- rclone printed `Config file ".../rclone.conf" not found - using defaults`
+  on every call. Its remotes are all set by environment, so `bin/server`
+  (vault copy and trim) and `r2_rclone` in `scripts/lib.sh` now set
+  `RCLONE_CONFIG=/dev/null`: no config file, and no notice.
+
 ## Unreleased: `server unpin` checks the ID (2026-11-29)
 
 - `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:
