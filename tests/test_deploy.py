@@ -173,27 +173,15 @@ class DeployTests(unittest.TestCase):
         self.assertIn("! -user 1000 -o ! -group 1000", chown[-1])
         self.assertNotIn("chown -R", chown[-1])
 
-    def test_the_map_archive_replaces_the_file_by_file_pull(self):
+    def test_the_map_is_pulled_file_by_file_with_no_archive(self):
         _, result, calls = self.run_deploy(RESTORE="latest", MOCK_PUBLIC="1", MOCK_ARCHIVE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        download = next(call for call in calls if "r2:pub/map-state.tar" in call)
-        self.assertEqual(download[download.index("r2:pub/map-state.tar") - 1:][:3],
-                         ["copyto", "r2:pub/map-state.tar", "/data/map-state.tar"])
-        unpack = next(call for call in calls if any("tar -C" in arg for arg in call))
-        self.assertIn("WEB=/data/minecraft/bluemap/web", unpack)
-        self.assertFalse(any("r2:pub/map" in call for call in calls))  # no file-by-file pull
-        self.assertIn("Unpacked the map archive", result.stdout)
-
-    def test_without_the_archive_the_files_are_pulled(self):
-        _, result, calls = self.run_deploy(RESTORE="latest", MOCK_PUBLIC="1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("could not unpack", result.stderr)  # no archive is no warning
-        self.assertTrue(any("r2:pub/map" in call for call in calls))
+        pull = next(call for call in calls if "r2:pub/map" in call)
+        self.assertEqual(pull[pull.index("r2:pub/map") - 1:][:3], ["copy", "r2:pub/map", "/data/bluemap/web"])
+        self.assertEqual(pull[pull.index("--transfers") + 1], "64")
+        # The map is stored once: a leftover archive is never downloaded or unpacked.
+        self.assertFalse(any("r2:pub/map-state.tar" in call for call in calls))
         self.assertFalse(any(any("tar -C" in arg for arg in call) for call in calls))
-        _, result, calls = self.run_deploy("untar", RESTORE="latest", MOCK_PUBLIC="1", MOCK_ARCHIVE="1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("could not unpack the map archive", result.stderr)
-        self.assertTrue(any("r2:pub/map" in call for call in calls))
 
     def test_a_failed_map_pull_only_warns(self):
         _, result, calls = self.run_deploy("map-pull", RESTORE="latest", MOCK_PUBLIC="1")

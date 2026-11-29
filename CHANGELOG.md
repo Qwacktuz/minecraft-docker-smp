@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: the map is stored once (2026-11-29)
+
+- `publish-map.sh` no longer uploads the map a second time as
+  `map-state.tar` (about 1.7 GiB in the public bucket), and deletes a
+  leftover one. `deploy.sh` pulls the map's files instead, 64 at a time (was
+  32). Starts get slower by up to about 35 s on a VPS (51 s vs 17 s measured
+  for the old file-by-file pull and the archive), less with the higher
+  parallelism; stops skip the tar and upload. See [docs/map.md](docs/map.md).
+
 ## Unreleased: `server unpin` checks the ID (2026-11-29)
 
 - `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:
