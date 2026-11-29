@@ -82,7 +82,8 @@ r2_rclone() {
 # where scripts/publish-map.sh publishes them in PUBLIC_WORLD_BUCKET.
 MAP_WEB=data/minecraft/bluemap/web
 MAP_PREFIX=map
-# The same files as one tar, next to map/: one download instead of ~20,000.
+# The map as one tar, which earlier versions published next to map/. No longer
+# written or read; scripts/publish-map.sh deletes a leftover one.
 MAP_ARCHIVE=map-state.tar
 # Written by deploy.sh once the published map is pulled back: the local map then
 # holds everything published, so scripts/publish-map.sh may delete stale tiles.

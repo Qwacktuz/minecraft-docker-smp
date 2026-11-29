@@ -111,6 +111,12 @@ pull, and from `start_interval`. The map pull was then the longest phase:
 
 ### The map as one archive
 
+> **Removed since (2026-11-29):** the archive kept a second 1.7 GiB copy of
+> the map in R2. The map is stored once again, as files, and `deploy.sh`
+> pulls them 64 at a time instead of 32. That costs some of the time below
+> (up to the 51 s vs 17 s measured on a VPS, less with the higher
+> parallelism; not measured yet), and saves the stop's tar and upload.
+
 `publish-map.sh` now also uploads the same files as one `map-state.tar` (not
 compressed again: the tiles are .gz already). `deploy.sh` downloads and
 unpacks it, and falls back to the file-by-file pull when there is none or it
@@ -302,7 +308,7 @@ everything worked. A new checkout or worktree needs the same.
 | Health check `start_interval` | passed (laptop and staging) | |
 | `fix_owner` | passed | chown 0–1 s on the VPS |
 | Restore and map pull side by side | passed (laptop and staging) | |
-| Map archive | download path measured on a VPS (17 s vs 51 s); publish path unit-tested | the first real stop publishes it |
+| Map archive | download path measured on a VPS (17 s vs 51 s); publish path unit-tested | removed again on 2026-11-29 to store the map once |
 | Pre-built image | passed (one clean start, c8) | start 260 s → 191 s; the fallback reached the deploy, but without clean times |
 | Faster stop | untested on a VPS | a staging stop doesn't back up; unit tests only. The first real stop is its test |
 | Server type benchmark | skipped | budget €0.50 |

@@ -25,7 +25,10 @@ was then. It has no live player positions.
    - Otherwise it uses `copy` and never deletes: a map still re-rendering after
      a failed pull can't wipe the published one.
 3. `server start vps` restores the world from restic, then `scripts/deploy.sh`
-   pulls `map/` back into `data/minecraft/bluemap/web/`. With the render state
+   pulls `map/` back into `data/minecraft/bluemap/web/`, file by file (64 at a
+   time). The map is stored only once, as these files: an earlier version
+   also kept them as one archive (`map-state.tar`) for faster starts, and
+   `publish-map.sh` now deletes a leftover one. With the render state
    back, BlueMap only renders what changed since. A failed pull only warns;
    BlueMap then renders the whole world again (hours on a big world, at low
    priority). A local copy (`server start local`) pulls it too, read-only.
@@ -65,7 +68,7 @@ bluemap purge world           delete the Overworld map; it renders from scratch
 A purge only takes effect on the public map after the next `stop`. If more
 than 25% of the published files would go, that stop copies instead and warns,
 so stale tiles stay until they are rendered again. To start the public map
-over, delete `map/` (and `map-state.tar`) in the bucket in the Cloudflare
+over, delete `map/` in the bucket in the Cloudflare
 dashboard.
 
 ## Checks after the first VPS stop
