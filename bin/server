@@ -221,6 +221,9 @@ verified_backup() {
 # shellcheck disable=SC2154,SC2031
 vault_copy() {
   need rclone
+  # Everything is configured by environment; /dev/null keeps rclone from
+  # looking for (and noticing the absence of) ~/.config/rclone/rclone.conf.
+  export RCLONE_CONFIG=/dev/null
   export RCLONE_CONFIG_BACKUPS_TYPE=s3 RCLONE_CONFIG_BACKUPS_PROVIDER=Cloudflare \
     RCLONE_CONFIG_BACKUPS_ENDPOINT="$R2_ENDPOINT" \
     RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
@@ -234,6 +237,39 @@ vault_copy() {
     --include "/config" --include "/keys/**" --include "/data/**" \
     --include "/index/**" --include "/snapshots/**" --transfers 8 --stats-one-line --stats 30s
   vault_trim
+  storage_report
+}
+
+# Measures every R2 bucket the world uses and publishes storage.json to the web
+# app's bucket, for the admin page's Storage card. Runs after the vault copy,
+# which holds both keys: the VPS key (backups, public world, web) and the vault
+# key. Only warns when it fails. The OpenTofu state is a few KB and isn't listed.
+# shellcheck disable=SC2154,SC2031
+storage_report() {
+  [[ -n "${WEB_BUCKET:-}" ]] || return 0
+  need python3
+  local tmp specs=() role remote bucket
+  tmp=$(mktemp -d)
+  for role in backups vault world web; do
+    case $role in
+      backups) remote=backups bucket=$R2_BUCKET_NAME ;;
+      vault) remote=vault bucket=$VAULT_BUCKET ;;
+      world) remote=backups bucket=${PUBLIC_WORLD_BUCKET:-} ;;
+      web) remote=backups bucket=$WEB_BUCKET ;;
+    esac
+    [[ -n "$bucket" ]] || continue
+    rclone size --json --fast-list "$remote:$bucket" > "$tmp/$role.json" 2>/dev/null ||
+      echo "warning: could not measure $bucket" >&2
+    specs+=("$role=$bucket=$tmp/$role.json")
+  done
+  if python3 "$ROOT/scripts/storage.py" "${specs[@]}" > "$tmp/storage.json" &&
+     rclone copyto "$tmp/storage.json" "backups:$WEB_BUCKET/storage.json"; then
+    echo "Published the bucket sizes (storage.json) for the admin page."
+  else
+    echo "warning: could not publish the bucket sizes for the admin page" >&2
+  fi
+  rm -rf "$tmp"
+  return 0
 }
 
 # Deletes vault files that retention dropped from the backups at least
