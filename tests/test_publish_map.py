@@ -21,6 +21,8 @@ with open(os.environ["MOCK_LOG"], "a") as log:
     log.write(json.dumps({"argv": args, "keys": keys}) + "\n")
 if args[:2] == ["compose", "ps"] and os.environ.get("GAME_RUNNING"):
     print("minecraft-service")
+if "lsf" in args:  # the published map's files
+    print(os.environ.get("PUBLISHED", ""))
 if "copyto" in args and "r2:pub/map-state.tar" in args and os.environ.get("ARCHIVE_FAIL"):
     sys.exit(1)
 '''
@@ -29,7 +31,7 @@ ENV = ("R2_ENDPOINT=https://r2.invalid\nR2_ACCESS_KEY_ID=key-id\n"
 
 
 class PublishTests(unittest.TestCase):
-    def run_script(self, script, bucket="pub", web=True, world=False, **env):
+    def run_script(self, script, bucket="pub", web=True, world=False, pulled=False, **env):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         app = Path(temp.name)
@@ -42,6 +44,10 @@ class PublishTests(unittest.TestCase):
             maps.mkdir(parents=True)
             (maps.parents[1] / "index.html").write_text("<html>")
             (maps.parents[1] / "settings.json").write_text("{}")
+            (maps / "tile.prbm.gz").write_bytes(b"tile")
+            (maps.parents[1] / "sql.php").write_text("<?php")
+        if pulled:
+            (app / "data/minecraft/bluemap/.map-pulled").touch()
         if world:
             (app / "data/minecraft/world").mkdir(parents=True)
             (app / "data/minecraft/world/level.dat").write_bytes(b"level")
@@ -72,12 +78,40 @@ class PublishTests(unittest.TestCase):
         self.assertIn(f"{app}/data/minecraft/bluemap/web:/work:ro", argv)
         image = next(arg for arg in argv if arg.startswith("rclone/rclone:"))
         rclone = argv[argv.index(image) + 1:]
-        # copy (never sync), from the mount to the bucket's map/ prefix.
+        # Without a pull on this VPS: copy (never sync), from the mount to map/.
         self.assertEqual(rclone[:3], ["copy", "/work", "r2:pub/map"])
         self.assertIn("sql.php", rclone)
         # The browser decompresses the tiles; a Content-Encoding header would break that.
         self.assertNotIn("Content-Encoding", " ".join(rclone))
         self.assert_keys_by_name_only(runs[0])
+
+    def rclone(self, run):
+        argv = run["argv"]
+        image = next(arg for arg in argv if arg.startswith("rclone/rclone:"))
+        return argv[argv.index(image) + 1:]
+
+    def test_syncs_when_this_vps_started_from_the_published_map(self):
+        # 1 stale tile of 4 published files (25%): it goes.
+        published = "index.html\nsettings.json\nmaps/world/tile.prbm.gz\nmaps/world/stale.prbm.gz"
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rclone(runs[0])[:2], ["lsf", "-R"])
+        sync = self.rclone(runs[1])
+        self.assertEqual(sync[:3], ["sync", "/work", "r2:pub/map"])
+        self.assertEqual(sync[sync.index("--max-delete") + 1], "1")
+        self.assertIn("1 of 4 published files are stale", result.stdout)
+
+    def test_copies_when_too_much_would_be_deleted(self):
+        published = "index.html\nmaps/world/a.prbm.gz\nmaps/world/b.prbm.gz"
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rclone(runs[1])[0], "copy")
+        self.assertNotIn("--max-delete", self.rclone(runs[1]))
+        self.assertIn("copying without deleting", result.stderr)
+        # An admin can allow it for one run.
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published,
+                                          MAP_MAX_DELETE_PERCENT="100")
+        self.assertEqual(self.rclone(runs[1])[0], "sync")
 
     def test_publishes_the_same_files_as_one_archive_after_them(self):
         app, result, runs = self.run_script("publish-map.sh")

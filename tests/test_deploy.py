@@ -200,6 +200,15 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("could not pull the published map", result.stderr)
         self.assertTrue(any("up" in call for call in calls))
+        # No mark: publish-map.sh then copies and never deletes published tiles.
+        self.assertFalse(any(any("MARK=" in arg for arg in call) for call in calls))
+
+    def test_a_pulled_map_is_marked_for_publish_map(self):
+        _, result, calls = self.run_deploy(RESTORE="latest", MOCK_PUBLIC="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pull = next(i for i, call in enumerate(calls) if "r2:pub/map" in call)
+        mark = next(i for i, call in enumerate(calls) if "MARK=/data/minecraft/bluemap/.map-pulled" in call)
+        self.assertLess(pull, mark)
 
     def test_restore_is_read_only_and_limited_to_vps_snapshots(self):
         _, result, calls = self.run_deploy(RESTORE="latest")

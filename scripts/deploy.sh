@@ -31,8 +31,14 @@ if [[ "${BACKUPS:-}" == 1 ]]; then
 fi
 
 # `map_pull <bucket>`: the map archive in one download, or, without one, the
-# files one by one.
+# files one by one. On success it writes $MAP_PULLED (as root, like the files).
 map_pull() {
+  # shellcheck disable=SC2016 # expanded in the container
+  map_fetch "$1" &&
+    docker run --rm -v "$APP_DIR/data:/data" -e MARK="/data/${MAP_PULLED#data/}" "$ALPINE_IMAGE" \
+      sh -c 'mkdir -p "${MARK%/*}" && touch "$MARK"'
+}
+map_fetch() {
   local web=/data/minecraft/${MAP_WEB#data/minecraft/}
   # rclone copyto exits 0 when there is no archive, so check that it arrived.
   if r2_rclone root "$APP_DIR/data:/data" copyto "r2:$1/$MAP_ARCHIVE" "/data/$MAP_ARCHIVE" \

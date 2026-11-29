@@ -15,8 +15,15 @@ was then. It has no live player positions.
 2. `server stop`, after the final backup and `world.zip`, runs
    `scripts/publish-map.sh` on the VPS. It copies that folder to
    `<PUBLIC_WORLD_BUCKET>/map/` with rclone: the web app, the tiles and
-   BlueMap's render state (`maps/*/rstate`). It uses `copy`, never `sync`, so
-   it never deletes anything published. A failure only warns.
+   BlueMap's render state (`maps/*/rstate`). A failure only warns.
+   - It uses `sync`, deleting published tiles BlueMap no longer has (after a
+     purge, or tiles of pruned chunks BlueMap dropped), so the bucket doesn't
+     keep growing, but only when this VPS started from the published map
+     (`deploy.sh` writes `bluemap/.map-pulled` after a successful pull), and
+     only when at most 25% of the published files would go
+     (`MAP_MAX_DELETE_PERCENT`).
+   - Otherwise it uses `copy` and never deletes: a map still re-rendering after
+     a failed pull can't wipe the published one.
 3. `server start vps` restores the world from restic, then `scripts/deploy.sh`
    pulls `map/` back into `data/minecraft/bluemap/web/`. With the render state
    back, BlueMap only renders what changed since. A failed pull only warns;
@@ -55,9 +62,11 @@ bluemap force-update world    re-render the Overworld map's changed regions
 bluemap purge world           delete the Overworld map; it renders from scratch
 ```
 
-A purge only takes effect on the public map after the next `stop`, and stale
-tiles there stay until they are rendered again (`copy` never deletes). To start
-the public map over, delete `map/` in the bucket in the Cloudflare dashboard.
+A purge only takes effect on the public map after the next `stop`. If more
+than 25% of the published files would go, that stop copies instead and warns,
+so stale tiles stay until they are rendered again. To start the public map
+over, delete `map/` (and `map-state.tar`) in the bucket in the Cloudflare
+dashboard.
 
 ## Checks after the first VPS stop
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased: the vault and the map stop growing forever (2026-11-28)
+
+- **Vault trim.** Every vault copy (`server vault`, each `server stop`) now
+  deletes vault files that retention dropped from the backups at least 60 days
+  earlier (`VAULT_TRIM_DAYS`). `scripts/vault_trim.py` decides; its record of
+  when each file went missing is `trim/pending.tsv` in the vault. It never
+  touches `config` or `keys/`, and refuses when the backups look wiped or more
+  than 50% of the vault's data would go at once (`VAULT_TRIM_MAX_PERCENT`).
+  `VAULT_TRIM=0` skips it. A refusal only warns. See
+  [docs/backup.md](docs/backup.md#how-the-vault-is-trimmed).
+- **Map sync.** `scripts/publish-map.sh` uses `rclone sync` instead of `copy`
+  when this VPS started from the published map (`deploy.sh` writes
+  `bluemap/.map-pulled` after a successful pull) and at most 25% of the
+  published files would go (`MAP_MAX_DELETE_PERCENT`), so purged or dropped
+  tiles leave the bucket. Otherwise it copies as before. See
+  [docs/map.md](docs/map.md).
+
 ## Unreleased: dependency updates, TypeScript stays on 6 (2026-11-24)
 
 - `itzg/minecraft-server` 2026.11.0-java25 → 2026.11.1-java25 (new digest).

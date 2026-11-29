@@ -30,17 +30,42 @@ if docker compose ps --status running --services 2>/dev/null | grep -qx minecraf
   die "the game is running; stop it first so the tiles and render state agree"
 fi
 
-# copy, not sync: it never deletes, so a map that is still re-rendering after a
-# failed pull can't wipe the published one. The tiles stay .gz files; the web
-# app decompresses them itself (client-decompression in webapp.conf), so no
-# Content-Encoding header is set. The render state (maps/*/rstate) goes too:
-# deploy.sh pulls it back, so the next VPS only renders what changed.
+# sync (deleting published tiles BlueMap no longer has, e.g. after a purge or
+# pruned chunks) only when this VPS started from the published map: deploy.sh
+# writes $MAP_PULLED after a successful pull, so the local map holds at least
+# everything published. Otherwise (a failed pull, BlueMap still re-rendering
+# from scratch) it copies: never deleting, so a half-rendered map can't wipe
+# the published one. Even then it copies instead when more than
+# MAP_MAX_DELETE_PERCENT (default 25) of the published files would go.
+# The tiles stay .gz files; the web app decompresses them itself
+# (client-decompression in webapp.conf), so no Content-Encoding header is set.
+# The render state (maps/*/rstate) goes too: deploy.sh pulls it back, so the
+# next VPS only renders what changed.
+mode=copy max_delete=()
+if [[ -f "$MAP_PULLED" ]]; then
+  # What sync would delete: published files the local map doesn't have.
+  published=$(r2_rclone "$(id -u):$(id -g)" "$APP_DIR/$MAP_WEB:/work:ro" \
+    lsf -R --files-only --fast-list "r2:$PUBLIC_WORLD_BUCKET/$MAP_PREFIX") ||
+    die "could not list the published map"
+  local_files=$(cd "$MAP_WEB" && find . -type f ! -name sql.php ! -name '*.js.map' | sed 's|^\./||' | sort)
+  total=$(grep -c . <<< "$published" || true)
+  stale=$(comm -23 <(grep . <<< "$published" | sort) <(printf '%s\n' "$local_files") | grep -c . || true)
+  limit=$(( total * ${MAP_MAX_DELETE_PERCENT:-25} / 100 ))
+  if (( stale <= limit )); then
+    mode=sync max_delete=(--max-delete "$limit")
+    echo "Syncing the map: $stale of $total published files are stale and go."
+  else
+    echo "warning: $stale of $total published map files are not in the local map (over ${MAP_MAX_DELETE_PERCENT:-25}%); copying without deleting" >&2
+  fi
+else
+  echo "This VPS did not start from the published map; copying without deleting."
+fi
 r2_rclone "$(id -u):$(id -g)" "$APP_DIR/$MAP_WEB:/work:ro" \
-  copy /work "r2:$PUBLIC_WORLD_BUCKET/$MAP_PREFIX" \
+  "$mode" /work "r2:$PUBLIC_WORLD_BUCKET/$MAP_PREFIX" "${max_delete[@]}" \
   --exclude sql.php --exclude "*.js.map" \
   --checksum --fast-list --transfers 32 --stats-one-line --stats 1m \
   --header-upload "Cache-Control: public, max-age=300"
-echo "Published the map to $PUBLIC_WORLD_BUCKET/$MAP_PREFIX/."
+echo "Published the map to $PUBLIC_WORLD_BUCKET/$MAP_PREFIX/ ($mode)."
 
 # The same files as one archive, which deploy.sh downloads in one go (the
 # tiles are .gz already, so it isn't compressed again). If it can't be

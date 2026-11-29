@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -149,6 +150,18 @@ elif name == "git":
         print("github")
     if "--contains" in args and not flag("UNPUSHED"):
         print("  github/dev" if flag("NOT_MAIN") else "  github/main")
+elif name == "rclone":
+    # The vault trim: LSF_SOURCE / LSF_VAULT are the buckets' listings, PENDING
+    # the vault's record; what it deletes and writes back lands next to MOCK_LOG.
+    if args[:1] == ["lsf"]:
+        print(os.environ.get("LSF_SOURCE" if args[-1].startswith("backups:") else "LSF_VAULT", ""))
+    if args[:1] == ["copyto"] and args[1].endswith("/trim/pending.tsv") and os.environ.get("PENDING"):
+        Path(args[2]).write_text(os.environ["PENDING"])
+    if args[:1] == ["copyto"] and args[2].endswith("/trim/pending.tsv"):
+        Path(os.environ["MOCK_LOG"] + ".pending").write_text(Path(args[1]).read_text())
+    if args[:1] == ["delete"]:
+        listed = args[args.index("--files-from-raw") + 1]
+        Path(os.environ["MOCK_LOG"] + ".deleted").write_text(Path(listed).read_text())
 '''
 
 
@@ -175,7 +188,7 @@ class ServerTests(unittest.TestCase):
             f"PRUNE_KEEP_SNAPSHOTS={flags.pop('PRUNE_KEEP', '2')}\n")
         shutil.copy(SERVER, root / "bin/server")
         shutil.copy(SERVER.parents[1] / "compose.yml", root / "compose.yml")
-        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh"):
+        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh", "vault_trim.py"):
             shutil.copy(SERVER.parents[1] / "scripts" / script, root / "scripts" / script)
         # Stand-in deploy script: records the settings bin/server hands it.
         (root / "scripts/deploy.sh").write_text(
@@ -200,7 +213,7 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "VAULT_TRIM", "VAULT_TRIM_DAYS", "VAULT_TRIM_MAX_PERCENT", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
@@ -208,6 +221,7 @@ class ServerTests(unittest.TestCase):
                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         repos = Path(f"{log}.repos")
+        self.log = log
         self.repos = repos.read_text().splitlines() if repos.exists() else []
         return result, calls
 
@@ -288,6 +302,48 @@ class ServerTests(unittest.TestCase):
         rclone = calls[self.find(calls, "rclone copy")[0]]["argv"]
         self.assertEqual(rclone[2:4], ["backups:backups", "vault:cactuz-mc-vault"])
         self.assertNotIn("vault-secret", " ".join(rclone))
+
+    SOURCE = "config\nkeys/k1\ndata/aa/new\nindex/i2\nsnapshots/s2"
+    VAULT = "config\nkeys/k1\ndata/aa/new\ndata/bb/old\nindex/i1\nindex/i2\nsnapshots/s1\nsnapshots/s2"
+
+    def trim(self, **flags):
+        flags = {"LSF_SOURCE": self.SOURCE, "LSF_VAULT": self.VAULT, **flags}
+        result, calls = self.run_server("vault", **flags)
+        log = Path(self.log)
+        read = lambda suffix: Path(f"{log}{suffix}").read_text() if Path(f"{log}{suffix}").exists() else None
+        return result, calls, read(".deleted"), read(".pending")
+
+    def test_vault_trim_first_records_then_deletes_after_the_grace_period(self):
+        # First run: the three files gone from the backups are only recorded.
+        result, calls, deleted, pending = self.trim()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(deleted)
+        self.assertEqual(sorted(line.split("\t")[1] for line in pending.splitlines()),
+                         ["data/bb/old", "index/i1", "snapshots/s1"])
+        self.assertLess(self.find(calls, "rclone copy backups:")[0], self.find(calls, "rclone lsf")[0])
+        # 61 days later they go; config and keys never do.
+        old = int(time.time()) - 61 * 86400
+        recorded = "".join(f"{old}\t{name}\n" for name in ("data/bb/old", "index/i1", "snapshots/s1"))
+        result, calls, deleted, pending = self.trim(PENDING=recorded)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(deleted.split(), ["data/bb/old", "index/i1", "snapshots/s1"])
+        self.assertEqual(pending, "")
+        delete = calls[self.find(calls, "rclone delete")[0]]["argv"]
+        self.assertEqual(delete[2], "vault:cactuz-mc-vault")
+        self.assertNotIn("vault-secret", " ".join(delete))
+
+    def test_vault_trim_refuses_when_the_backups_look_wiped(self):
+        old = int(time.time()) - 61 * 86400
+        result, calls, deleted, pending = self.trim(LSF_SOURCE="", PENDING=f"{old}\tdata/bb/old\n")
+        self.assertEqual(result.returncode, 0, result.stderr)  # the copy still succeeded
+        self.assertIn("not trimming the vault", result.stderr)
+        self.assertIsNone(deleted)
+        self.assertIsNone(pending)  # the record is left as it was
+
+    def test_vault_trim_can_be_turned_off(self):
+        result, calls, deleted, pending = self.trim(VAULT_TRIM="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.find(calls, "rclone lsf"))
 
     def test_stop_aborts_when_snapshot_is_stale(self):
         result, calls = self.run_server("stop", VPS="1", SNAP_TIME=iso(-3600))
