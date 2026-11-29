@@ -221,6 +221,9 @@ verified_backup() {
 # shellcheck disable=SC2154,SC2031
 vault_copy() {
   need rclone
+  # Everything is configured by environment; /dev/null keeps rclone from
+  # looking for (and noticing the absence of) ~/.config/rclone/rclone.conf.
+  export RCLONE_CONFIG=/dev/null
   export RCLONE_CONFIG_BACKUPS_TYPE=s3 RCLONE_CONFIG_BACKUPS_PROVIDER=Cloudflare \
     RCLONE_CONFIG_BACKUPS_ENDPOINT="$R2_ENDPOINT" \
     RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \

@@ -153,6 +153,8 @@ elif name == "git":
 elif name == "rclone":
     # The vault trim: LSF_SOURCE / LSF_VAULT are the buckets' listings, PENDING
     # the vault's record; what it deletes and writes back lands next to MOCK_LOG.
+    with open(os.environ["MOCK_LOG"] + ".rclone-config", "a") as config:
+        config.write(os.environ.get("RCLONE_CONFIG", "") + "\n")
     if args[:1] == ["lsf"]:
         print(os.environ.get("LSF_SOURCE" if args[-1].startswith("backups:") else "LSF_VAULT", ""))
     if args[:1] == ["copyto"] and args[1].endswith("/trim/pending.tsv") and os.environ.get("PENDING"):
@@ -302,6 +304,8 @@ class ServerTests(unittest.TestCase):
         rclone = calls[self.find(calls, "rclone copy")[0]]["argv"]
         self.assertEqual(rclone[2:4], ["backups:backups", "vault:cactuz-mc-vault"])
         self.assertNotIn("vault-secret", " ".join(rclone))
+        # Every rclone call runs without a config file (and without its notice).
+        self.assertEqual(set(Path(f"{self.log}.rclone-config").read_text().split()), {"/dev/null"})
 
     SOURCE = "config\nkeys/k1\ndata/aa/new\nindex/i2\nsnapshots/s2"
     VAULT = "config\nkeys/k1\ndata/aa/new\ndata/bb/old\nindex/i1\nindex/i2\nsnapshots/s1\nsnapshots/s2"

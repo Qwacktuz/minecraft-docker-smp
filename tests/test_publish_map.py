@@ -16,7 +16,7 @@ import os
 import sys
 args = sys.argv[1:]
 keys = {name: os.environ.get(name) for name in
-        ("RCLONE_CONFIG_R2_ACCESS_KEY_ID", "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY", "RCLONE_CONFIG_R2_ENDPOINT")}
+        ("RCLONE_CONFIG", "RCLONE_CONFIG_R2_ACCESS_KEY_ID", "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY", "RCLONE_CONFIG_R2_ENDPOINT")}
 with open(os.environ["MOCK_LOG"], "a") as log:
     log.write(json.dumps({"argv": args, "keys": keys}) + "\n")
 if args[:2] == ["compose", "ps"] and os.environ.get("GAME_RUNNING"):
@@ -65,7 +65,9 @@ class PublishTests(unittest.TestCase):
         return app, result, [call for call in calls if call["argv"][:1] == ["run"]]
 
     def assert_keys_by_name_only(self, run):
-        self.assertEqual(run["keys"], {"RCLONE_CONFIG_R2_ACCESS_KEY_ID": "key-id",
+        # RCLONE_CONFIG=/dev/null: no config file, and no notice about a missing one.
+        self.assertEqual(run["keys"], {"RCLONE_CONFIG": "/dev/null",
+                                       "RCLONE_CONFIG_R2_ACCESS_KEY_ID": "key-id",
                                        "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY": "secret-key",
                                        "RCLONE_CONFIG_R2_ENDPOINT": "https://r2.invalid"})
         self.assertNotIn("secret-key", " ".join(run["argv"]))
