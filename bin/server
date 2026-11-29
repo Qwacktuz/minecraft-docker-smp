@@ -917,14 +917,27 @@ unpin() {
   [[ -n "${1:-}" ]] || usage 1 >&2
   local id=$1
   [[ "$id" =~ ^[0-9a-f]{8,64}$ ]] || die "'$id' is not a snapshot ID"
-  confirm "Unpin snapshot $id? Normal retention may then delete it from R2 (the vault keeps its copy)."
-  if [[ "$(where_running)" == vps ]]; then
-    vps_restic tag --remove pre-prune "$id" >/dev/null || die "could not unpin $id"
+  # restic tag ignores IDs it can't find and still exits 0, so find the
+  # snapshot first. Tagging rewrites a snapshot under a new ID, and the vault
+  # keeps the old ones: only IDs from `server backups` (not --vault) work here.
+  local where json full
+  where=$(where_running)
+  if [[ "$where" == vps ]]; then
+    json=$(vps_restic snapshots --tag pre-prune --json) || die "could not list the pre-prune snapshots"
   else
-    laptop_restic --retry-lock 2m tag --remove pre-prune "$id" --host "$WORLD_HOST" >/dev/null ||
-      die "could not unpin $id"
+    json=$(laptop_restic --no-lock snapshots --tag pre-prune --host "$WORLD_HOST" --json) ||
+      die "could not list the pre-prune snapshots"
   fi
-  say "Unpinned $id."
+  full=$(python3 "$ROOT/scripts/snapshots.py" --find "$id" <<< "$json") ||
+    die "no pinned (pre-prune) snapshot $id in R2. 'server backups' lists the IDs; the vault's (--vault) can differ"
+  confirm "Unpin snapshot ${full:0:8}? Normal retention may then delete it from R2 (the vault keeps its copy for 60 days)."
+  if [[ "$where" == vps ]]; then
+    vps_restic tag --remove pre-prune "$full" >/dev/null || die "could not unpin ${full:0:8}"
+  else
+    laptop_restic --retry-lock 2m tag --remove pre-prune "$full" --host "$WORLD_HOST" >/dev/null ||
+      die "could not unpin ${full:0:8}"
+  fi
+  say "Unpinned ${full:0:8}."
 }
 
 backups() {

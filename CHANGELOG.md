@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: `server unpin` checks the ID (2026-11-29)
+
+- `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:
+  `restic tag` ignores unknown IDs and exits 0. It now looks the ID up among
+  the pinned snapshots in R2 first and fails otherwise. IDs from
+  `server backups --vault` can differ: tagging rewrites a snapshot under a new
+  ID, and the vault keeps the old versions.
+
 ## Unreleased: the vault and the map stop growing forever (2026-11-28)
 
 - **Vault trim.** Every vault copy (`server vault`, each `server stop`) now

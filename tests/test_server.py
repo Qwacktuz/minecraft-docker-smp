@@ -441,19 +441,31 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(self.find(calls, "tag --add pre-prune abc"))
         self.assertFalse(self.find(calls, "tag --remove"))
 
+    PINNED = json.dumps([{"id": "abcdef12" + "0" * 56, "time": "2026-11-20T07:56:23Z"}])
+
     def test_unpin_on_the_vps(self):
-        result, calls = self.run_server("unpin", "abcdef12", "--yes", VPS="1")
+        result, calls = self.run_server("unpin", "abcdef12", "--yes", VPS="1", PRE_PRUNE=self.PINNED)
         self.assertEqual(result.returncode, 0, result.stderr)
-        call = calls[self.find(calls, "tag --remove pre-prune abcdef12")[0]]
+        call = calls[self.find(calls, "tag --remove pre-prune abcdef12" + "0" * 56)[0]]
         self.assertEqual(call["argv"][0], "ssh")
         self.assertIn("--host mc-backup-worker", " ".join(call["argv"]))
+        self.assertIn("Unpinned abcdef12.", result.stdout)
 
     def test_unpin_without_a_vps_runs_from_the_laptop(self):
-        result, calls = self.run_server("unpin", "abcdef12", "--yes")
+        result, calls = self.run_server("unpin", "abcdef12", "--yes", PRE_PRUNE=self.PINNED)
         self.assertEqual(result.returncode, 0, result.stderr)
         call = calls[self.find(calls, "tag --remove pre-prune abcdef12")[0]]
         self.assertNotEqual(call["argv"][0], "ssh")
         self.assertIn("--host mc-backup-worker", " ".join(call["argv"]))
+
+    def test_unpin_refuses_an_id_that_is_not_pinned_in_r2(self):
+        # e.g. an ID from `server backups --vault`: restic would ignore it and exit 0.
+        for flags in ({}, {"VPS": "1"}):
+            with self.subTest(**flags):
+                result, calls = self.run_server("unpin", "c180fe7c", "--yes", PRE_PRUNE=self.PINNED, **flags)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("no pinned (pre-prune) snapshot c180fe7c", result.stderr)
+                self.assertFalse(self.find(calls, "tag --remove"))
 
     def test_unpin_rejects_a_bad_id(self):
         result, calls = self.run_server("unpin", "latest", "--yes")

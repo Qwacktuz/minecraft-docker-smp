@@ -19,7 +19,8 @@ server drill                 # restore the newest vault snapshot locally, start 
 server drill <id>            # the same for one snapshot
 ```
 
-`server unpin <id>` removes the `pre-prune` pin from a snapshot once its pruned
+`server unpin <id>` (an ID from `server backups`, not `--vault`: tagging gives a
+snapshot a new ID, and the vault keeps the old ones) removes the `pre-prune` pin from a snapshot once its pruned
 world is checked in game ([pruning.md](pruning.md)). It is the one backup command
 that writes, and only that tag.
 
