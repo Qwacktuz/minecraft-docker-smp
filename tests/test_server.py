@@ -159,6 +159,12 @@ elif name == "rclone":
         Path(args[2]).write_text(os.environ["PENDING"])
     if args[:1] == ["copyto"] and args[2].endswith("/trim/pending.tsv"):
         Path(os.environ["MOCK_LOG"] + ".pending").write_text(Path(args[1]).read_text())
+    if args[:1] == ["size"]:
+        if args[-1].endswith(os.environ.get("SIZE_FAIL", "-")):
+            sys.exit(1)
+        print(json.dumps({"count": 3, "bytes": 1000 + len(args[-1])}))
+    if args[:1] == ["copyto"] and args[2].endswith("/storage.json"):
+        Path(os.environ["MOCK_LOG"] + ".storage").write_text(Path(args[1]).read_text())
     if args[:1] == ["delete"]:
         listed = args[args.index("--files-from-raw") + 1]
         Path(os.environ["MOCK_LOG"] + ".deleted").write_text(Path(listed).read_text())
@@ -188,7 +194,7 @@ class ServerTests(unittest.TestCase):
             f"PRUNE_KEEP_SNAPSHOTS={flags.pop('PRUNE_KEEP', '2')}\n")
         shutil.copy(SERVER, root / "bin/server")
         shutil.copy(SERVER.parents[1] / "compose.yml", root / "compose.yml")
-        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh", "vault_trim.py"):
+        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh", "vault_trim.py", "storage.py"):
             shutil.copy(SERVER.parents[1] / "scripts" / script, root / "scripts" / script)
         # Stand-in deploy script: records the settings bin/server hands it.
         (root / "scripts/deploy.sh").write_text(
@@ -213,7 +219,7 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "VAULT_TRIM", "VAULT_TRIM_DAYS", "VAULT_TRIM_MAX_PERCENT", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_TRIM", "VAULT_TRIM_DAYS", "VAULT_TRIM_MAX_PERCENT", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
@@ -344,6 +350,31 @@ class ServerTests(unittest.TestCase):
         result, calls, deleted, pending = self.trim(VAULT_TRIM="0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.find(calls, "rclone lsf"))
+
+    def test_vault_measures_every_bucket_for_the_admin_page(self):
+        result, calls = self.run_server("vault", WEB_BUCKET="web-bucket", PUBLIC_WORLD_BUCKET="pub")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        storage = json.loads(Path(f"{self.log}.storage").read_text())
+        self.assertEqual([(b["role"], b["bucket"]) for b in storage["buckets"]],
+                         [("backups", "backups"), ("vault", "cactuz-mc-vault"), ("world", "pub"), ("web", "web-bucket")])
+        self.assertEqual(storage["buckets"][0]["objects"], 3)
+        # The vault is measured with the vault key's remote, the rest with the VPS key's.
+        sizes = [calls[i]["argv"][-1] for i in self.find(calls, "rclone size")]
+        self.assertEqual(sizes, ["backups:backups", "vault:cactuz-mc-vault", "backups:pub", "backups:web-bucket"])
+        upload = calls[self.find(calls, "/storage.json")[-1]]["argv"]
+        self.assertEqual(upload[-1], "backups:web-bucket/storage.json")
+        self.assertLess(self.find(calls, "rclone copy backups:")[0], self.find(calls, "rclone size")[0])
+
+    def test_vault_storage_report_skips_what_it_cannot_measure(self):
+        result, calls = self.run_server("vault", WEB_BUCKET="web-bucket", SIZE_FAIL="cactuz-mc-vault")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not measure cactuz-mc-vault", result.stderr)
+        storage = json.loads(Path(f"{self.log}.storage").read_text())
+        self.assertEqual([b["role"] for b in storage["buckets"]], ["backups", "web"])
+        # Without WEB_BUCKET there is nowhere to publish: nothing is measured.
+        result, calls = self.run_server("vault")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.find(calls, "rclone size"))
 
     def test_stop_aborts_when_snapshot_is_stale(self):
         result, calls = self.run_server("stop", VPS="1", SNAP_TIME=iso(-3600))

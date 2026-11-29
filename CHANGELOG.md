@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: bucket sizes on /admin (2026-11-29)
+
+- `server vault` (and so every stop) measures the backups, vault, public world
+  and web buckets after the vault copy and publishes `storage.json` to the web
+  app's bucket (`scripts/storage.py`). `/admin` has a Storage card: each
+  bucket's size and file count, the total against R2's 10 GB free tier, and
+  the cost above it. See [docs/web.md](docs/web.md).
+
 ## Unreleased: `server unpin` checks the ID (2026-11-29)
 
 - `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:

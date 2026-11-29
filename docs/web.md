@@ -13,8 +13,8 @@ A SvelteKit app in `web/`, running as a Cloudflare Worker. It doesn't replace
 - **`/admin`, behind Cloudflare Access:** Start/Redeploy and Stop buttons, the
   Server workflow's recent runs with their steps as they go, the VPS's hardware
   (type, location, CPU, RAM, the game's heap, disk), the hours the VPS ran this
-  month and last (with a cost estimate), the backup list, and the whitelist with
-  ops.
+  month and last (with a cost estimate), each R2 bucket's size (with the free
+  tier and a cost estimate), the backup list, and the whitelist with ops.
 
 ## How it works
 
@@ -23,7 +23,8 @@ browser ──► smp.cactuz.dev (Worker: web/)
               ├─ DNS + server list ping   watchdog/src/minecraft.js (shared with the watchdog)
               ├─ STATE (Workers KV)        the watchdog's state: up since, last busy
               ├─ GitHub API                dispatch server.yml on main; list runs and steps
-              └─ WEB (R2: mc-smp-web)      backups.json, players.json, vps.json, leaderboard.json, written by the VPS
+              └─ WEB (R2: mc-smp-web)      backups.json, players.json, vps.json, leaderboard.json, written by the VPS;
+                                           storage.json, written by `server vault`
 ```
 
 - **Start and Stop** start the GitHub "Server" workflow on `main`, exactly like
@@ -57,6 +58,14 @@ browser ──► smp.cactuz.dev (Worker: web/)
   the invoice. Hours of an unknown type (a VPS that hadn't written `vps.json`
   yet) or a type without a price are listed but not priced. A month the
   watchdog started counting late says since when.
+- **Bucket sizes** can't come from the VPS: its key doesn't reach the vault.
+  So `bin/server vault`, which runs after every stop with both keys, measures
+  the backups, vault, public world and web buckets (`rclone size`), and
+  `scripts/storage.py` writes `storage.json` to the `WEB_BUCKET`. The Storage
+  card shows each bucket, the total against R2's 10 GB free tier, and $0.015
+  per GB-month above it (`web/src/lib/storage.ts`). The OpenTofu state, a few
+  KB, isn't measured. A bucket it can't measure is left out; a failure only
+  warns.
 - **Prices in CI:** `tests/test_prices.py` checks that every type in
   `bin/server`'s `SERVER_TYPES` has a price there (a positive number under
   1 €/h, so a monthly price can't slip in). When you add a fallback type, add
