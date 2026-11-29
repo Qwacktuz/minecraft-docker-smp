@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { duration } from '#lib/status.ts';
 	import type { Run } from '#lib/runs.ts';
+	import { ROLES, size } from '#lib/storage.ts';
 	import { disk, heap, memory, place } from '#lib/vps.ts';
 	import type { PageProps } from './$types';
 
@@ -140,6 +141,44 @@
 			Hours the VPS existed, counted by the idle watchdog every 5 minutes per server type, whoever
 			started it. The cost is each type's hours × its price in <code>[vars.HOURLY_PRICES_EUR]</code>
 			(<code>web/wrangler.toml</code>): a rough estimate, not Hetzner's invoice.
+		</p>
+	{/if}
+</section>
+
+<section class="card">
+	<h2>Storage</h2>
+	{#if !data.storage}
+		<p class="muted" style="margin-bottom:0">
+			No bucket sizes yet: <code>server vault</code> (and every stop) measures them after the vault copy.
+		</p>
+	{:else}
+		<div class="stats">
+			<div class="stat">
+				<div class="value">{size(data.storage.totalBytes)}</div>
+				<div class="label">
+					{Math.round(data.storage.freeShare * 100)}% of R2's 10 GB free tier
+					{#if data.storage.monthlyUsd > 0}
+						<br />≈ ${data.storage.monthlyUsd.toFixed(2)} a month above it
+					{/if}
+				</div>
+			</div>
+		</div>
+		<div class="table-wrap">
+			<table>
+				<tbody>
+					{#each data.storage.buckets as bucket (bucket.role)}
+						<tr>
+							<td><code>{bucket.bucket}</code><br /><span class="muted">{ROLES[bucket.role] ?? bucket.role}</span></td>
+							<td style="text-align:right">{size(bucket.bytes)}<br /><span class="muted">{bucket.objects.toLocaleString()} files</span></td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+		<p class="muted" style="font-size:0.85rem;margin-bottom:0">
+			Measured {ago(data.storage.measured)} by the vault copy after a stop (or <code>server vault</code>).
+			R2 charges $0.015 per GB-month above the free tier; downloads are free. The OpenTofu state
+			(a few KB) isn't listed.
 		</p>
 	{/if}
 </section>
