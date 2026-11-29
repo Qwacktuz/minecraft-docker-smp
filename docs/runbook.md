@@ -393,6 +393,20 @@ Mods, versions, configs, settings and tokens.
 
 6. Commit and merge the secrets file to main, so the VPS and GitHub use it.
 
+### Get an email before R2 starts costing money
+
+*When:* Once. R2 is free up to 10 GB of storage (and 1 million writes, 10 million reads) a month; above that it bills. Nothing in this repository can set this up: it lives in the Cloudflare dashboard.
+
+1. **Cloudflare:** Manage Account → Notifications → Add.
+2. **Cloudflare:** Under Billing, choose **Usage Based Billing**.
+3. **Cloudflare:** Product **R2 Storage** (some accounts list it as R2 storage Standard), with a threshold of about **8 GB**: below the 10 GB free tier, so the email comes before the first charge. Add your email, then Save.
+4. **Cloudflare:** Optional: add a second one for R2 Class A operations at about 800,000 (the free tier is 1 million a month). The hourly backups, the vault copy and the map uploads are Class A writes.
+5. **Website:** The Storage card on /admin shows the same total after every stop, per bucket, without the dashboard.
+
+> The notification counts usage, not money, and Cloudflare checks it about once a day, so it can arrive a day late. If the dashboard names differ, look under Notifications for the billing or usage alert that takes a product and a threshold.
+
+> Hetzner has no spending alert. The idle auto-stop (2 hours) and the 14-day uptime cap are what keep a forgotten VPS cheap; see "The server didn't stop itself".
+
 ## Backups and restores
 
 Checking, restoring and undoing.
@@ -899,3 +913,7 @@ Hetzner returns `resource_unavailable`.
 
 The mc-base image costs about €0.03 a month while it exists. The 14-day
 uptime cap limits a forgotten cx33 to about €4.84.
+
+R2 storage is free up to 10 GB a month, then $0.015 per GB-month; downloads
+are free. To be emailed before it bills: "Get an email before R2 starts
+costing money" above.

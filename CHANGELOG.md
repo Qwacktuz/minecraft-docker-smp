@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: an R2 usage alert, in the runbook (2026-11-29)
+
+- [docs/runbook.md](docs/runbook.md): "Get an email before R2 starts costing
+  money", a Cloudflare Usage Based Billing notification at about 8 GB of R2
+  storage (the free tier is 10 GB). It's set in the dashboard; nothing in the
+  repository changes.
+
 ## Unreleased: `server unpin` checks the ID (2026-11-29)
 
 - `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:
