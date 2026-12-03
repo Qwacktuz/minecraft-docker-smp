@@ -11,6 +11,18 @@
   exit 1, the line keeps its old pin), so a game version bump only needs you to
   look at those. Picks for 26.3 are unchanged.
 
+## Unreleased: anti-xray again, without Fast Noise (2026-12-03)
+
+- **AntiXray** (DrexHD, `anti-xray` 1.4.17) hides ores from x-ray clients
+  with its defaults: engine mode 3 (fake ores) in the overworld, mode 1 in
+  the Nether. The world on disk is unchanged. Chests a player can see or open
+  arrive as chests (checked with a real client), unlike with Meow.
+- **Fast Noise (`zfastnoise`) and `zconfig` are removed.** Fast Noise
+  refuses to load beside AntiXray. Measured cost of the swap: about 3–4% more
+  CPU for overworld generation and 10% for the Nether, and about 20% more
+  CPU per chunk sent to players in mode 3. Tick times stayed the same. See
+  [docs/antixray.md](docs/antixray.md).
+
 ## Unreleased: the bucket sizes upload without CreateBucket (2026-11-29)
 
 - `server vault` failed to publish `storage.json` with `403 AccessDenied` on

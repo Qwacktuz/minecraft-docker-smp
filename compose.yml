@@ -77,8 +77,8 @@ services:
         krypton:UugdIYJw # 0.3.2
         ferrite-core:d5ddUdiB # 9.0.0-fabric
         lithium:Lal8mJGR # mc26.3-0.26.4-fabric
-        scalablelux:g4eqNSKd # 0.3.0-alpha.0.6+26.3 [alpha]
-        c2me-fabric:silzGoWa # 0.4.2-alpha.0.124+26.3 [alpha]
+        scalablelux:Rk0njkTn # 0.3.0-alpha.0.7+26.3 [alpha]
+        c2me-fabric:uJXIGMNg # 0.4.2-alpha.0.126+26.3 [alpha]
         servercore:YNdFPSov # 1.5.21+26.3
         alternate-current:nSBWPz6x # mc26.3-1.9.0
         clumps:J4I1wxJZ # 26.3.2
@@ -86,18 +86,16 @@ services:
         forge-config-api-port:JpKvrr9J # 26.3.1 (needed by get-it-together-drops)
         lmd:a3ISt6Ob # 1.26.11.1
         almanac:mSuvUaBg # 1.26.11.1 (needed by lmd)
-        zfastnoise:spz6mS8r # 1.1.3+26.3
-        zconfig:tsgt79sG # 1.0.0+26.x (needed by zfastnoise)
         modernfix-mvus:pa9cAfYg # 5.27.20-build.2
 
         bookshelf-inspector:ShIoLf04 # 2.4+26.3
-        cloth-config:fg2uyxOW # 26.3.159+fabric (needed by bookshelf-inspector)
-        modmenu:xckkBHD5 # 21.0.1 (needed by bookshelf-inspector)
+        cloth-config:x10ElkQ0 # 26.3.161+fabric (needed by bookshelf-inspector)
+        modmenu:Gu63yAGP # 21.0.2 (needed by bookshelf-inspector)
         placeholder-api:lXytLqWj # 3.2.0+26.3 (needed by modmenu)
         syncmatica:uT7TJ2Wp # 0.3.20
         servux:azA4UG3T # 0.12.2
         carpet:yt9oDFOj # 26.3
-        carpet-tis-addition:Zo8yy53j # v1.83.3-mc26.3
+        carpet-tis-addition:eLuQcDxh # v1.84.0-mc26.3
         gca:8yK6Cys7 # v2.12.10+build.105
         no-chat-reports:e3GIS0Ep # Fabric-MC26.3-v2.21.3
         # No chunky: pre-generated chunks are exactly what pruning deletes (docs/pruning.md).
@@ -106,6 +104,8 @@ services:
         bluemap:SX74rxzP # 5.29-fabric
         vanish:KgeCcJWw # 1.6.16+26.3
         ledger:pxv5cN0d # 1.3.25
+        # Replaces zfastnoise, which refuses to load beside it (docs/antixray.md).
+        anti-xray:AU5FnTTj # fabric-1.4.17+26.3
         simple-voice-chat:x9jLR94Q # fabric-2.6.27+26.3 [beta]
         webcam-mod:SOF9XznV # fabric-4.4.1-26.3
         appleskin:PHjDtQay # 3.0.10+mc26.3
