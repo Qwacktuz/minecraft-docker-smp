@@ -180,7 +180,7 @@ Mods, versions, configs, settings and tokens.
 
 *When:* You want a new server-side mod from Modrinth.
 
-1. **Laptop:** Add a line with only the slug (from modrinth.com/mod/<slug>) under MODRINTH_PROJECTS in compose.yml, e.g. `appleskin` is how an existing one looks. For a beta or alpha build write `slug:beta` or `slug:alpha`.
+1. **Laptop:** Add a line with only the slug (from modrinth.com/mod/<slug>) under MODRINTH_PROJECTS in compose.yml, e.g. `appleskin` is how an existing one looks. It gets the newest release, or the newest beta, then alpha, if the mod has no release.
 2. **Laptop:** Pin it. This looks up the version ID and reports missing dependencies:
 
    ```bash
@@ -261,7 +261,7 @@ Mods, versions, configs, settings and tokens.
    python3 scripts/pin_mods.py
    ```
 
-3. **Laptop:** Comment out every mod it warns has “no … version for 26.4”. Warned lines keep their old pin, which won't load. Then write the pins:
+3. **Laptop:** Mods with no release for 26.4 fall back to beta, then alpha, on their own (listed as `note: … now beta`). Comment out every mod with an `error: … no fabric version at all … for 26.4`: those lines keep their old pin, which won't load. Then write the pins:
 
    ```bash
    python3 scripts/pin_mods.py --write

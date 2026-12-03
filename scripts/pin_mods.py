@@ -8,14 +8,18 @@ The game version defaults to VERSION in compose.yml. The Fabric loader
 
 Run it on the laptop (it needs api.modrinth.com). Without --write it prints
 the new lines; with --write it rewrites compose.yml. For each active entry it
-picks the newest version for the game version and loader (fabric, or datapack
-for `datapack:` entries) whose type is allowed: release, or what a `:beta` /
-`:alpha` suffix allows. Pinned lines look like
+picks the most stable kind of build that exists for the game version and
+loader (fabric, or datapack for `datapack:` entries): the newest release; if
+there is none, the newest beta; if there is none, the newest alpha. So a mod
+moves back to a release by itself once its author publishes one. Pinned lines
+look like
 
     c2me-fabric:AbCdEf12 # 0.3.5+alpha.1 [alpha]
 
-The comment keeps the human version and, in brackets, the allowed type, so a
-later run (to update the pins) still allows alpha versions. Commented-out
+The bracket says which kind is pinned (none for a release). The script writes
+it and only uses it to note a change of kind. A mod with no build at all for
+the game version is an error: its line keeps the old pin (which won't load on a
+new game version) and the run exits 1, so you decide by hand. Commented-out
 entries are left alone. Required dependencies that aren't listed are reported:
 itzg pulls them in (MODRINTH_DOWNLOAD_DEPENDENCIES), unpinned, so add them.
 Mods that Modrinth marks as client-only (server_side: unsupported) and that no
@@ -51,37 +55,41 @@ def get(path, query=None, opener=urllib.request.urlopen):
 
 
 def parse(line):
-    """(indent, prefix, slug, allowed type, note) for an active entry, else None."""
+    """(indent, prefix, slug, pinned type or None, note) for an active entry, else None."""
     if not line.strip() or line.lstrip().startswith("#"):
         return None
     match = ENTRY.match(line.rstrip("\n"))
     if not match:
         raise ValueError(f"can't read MODRINTH_PROJECTS line: {line.strip()!r}")
     version, comment = match["version"], match["comment"] or ""
-    allowed = "release"
-    if version in TYPES:
-        allowed = version
-    elif (found := ALLOWED.search(comment)):
-        allowed = found[1]
+    # The kind pinned now: the [type] a previous run wrote, else a release.
+    # None for an entry that isn't pinned yet (a bare slug, or an old-style
+    # `slug:beta` / `slug:alpha`, which needs no suffix any more).
+    pinned = None
+    if version not in (None, *TYPES):
+        found = ALLOWED.search(comment)
+        pinned = found[1] if found else "release"
     # Drop what a previous run wrote (version and [type]); keep the owner's note.
     note = ALLOWED.sub("", comment)
     if version not in (None, *TYPES):
         note = re.sub(r"^\S+\s*", "", note)  # the human version number
     note = note.strip().strip("()").strip()
-    return match["indent"], match["prefix"] or "", match["slug"], allowed, note
+    return match["indent"], match["prefix"] or "", match["slug"], pinned, note
 
 
-def newest(versions, allowed):
-    """The newest version whose type is allowed (allowed or more stable)."""
-    ok = TYPES[:TYPES.index(allowed) + 1]
-    candidates = [v for v in versions if v["version_type"] in ok]
-    return max(candidates, key=lambda v: v["date_published"], default=None)
+def most_stable(versions):
+    """The newest release; if there is none, the newest beta; then alpha."""
+    for kind in TYPES:
+        candidates = [v for v in versions if v["version_type"] == kind]
+        if candidates:
+            return max(candidates, key=lambda v: v["date_published"])
+    return None
 
 
 def pin(lines, game_version, fetch=get):
-    """Returns (new lines, problems, listed project IDs {id: slug},
+    """Returns (new lines, problems, notes, listed project IDs {id: slug},
     required project IDs {id: the first listed slug that requires it})."""
-    block, out, problems, listed, needed = False, [], [], {}, {}
+    block, out, problems, notes, listed, needed = False, [], [], [], {}, {}
     for line in lines:
         if re.match(r"^\s*MODRINTH_PROJECTS:\s*\|", line):
             block = True
@@ -93,23 +101,30 @@ def pin(lines, game_version, fetch=get):
         if entry is None:
             out.append(line)
             continue
-        indent, prefix, slug, allowed, note = entry
+        indent, prefix, slug, pinned, note = entry
         loader = "datapack" if prefix else "fabric"
         versions = fetch(f"project/{slug}/version", {
             "game_versions": json.dumps([game_version]), "loaders": json.dumps([loader])})
-        chosen = newest(versions, allowed)
+        chosen = most_stable(versions)
         if chosen is None:
-            problems.append(f"{slug}: no {allowed}-or-better {loader} version for {game_version}; left as is")
+            problems.append(f"{slug}: no {loader} version at all (release, beta or alpha) for "
+                            f"{game_version}; still on its old pin, which may not load. "
+                            "Comment it out, or wait for an update")
             out.append(line)
             continue
+        kind = chosen["version_type"]
+        if kind != (pinned or "release"):
+            was = f"was {pinned}" if pinned else "new"
+            why = f"; no release{' or beta' if kind == 'alpha' else ''} for {game_version}"
+            notes.append(f"{slug}: now {kind} ({was}{why if kind != 'release' else ''})")
         listed[chosen["project_id"]] = None if "works on the server" in note else slug
         for dependency in chosen.get("dependencies", []):
             if dependency.get("dependency_type") == "required" and dependency.get("project_id"):
                 needed.setdefault(dependency["project_id"], slug)
-        tag = f" [{allowed}]" if allowed != "release" else ""
+        tag = f" [{kind}]" if kind != "release" else ""
         extra = f" ({note})" if note else ""
         out.append(f"{indent}{prefix}{slug}:{chosen['id']} # {chosen['version_number']}{tag}{extra}\n")
-    return out, problems, listed, needed
+    return out, problems, notes, listed, needed
 
 
 def game_version_of(lines):
@@ -144,12 +159,14 @@ def main(argv=None, fetch=get):
     args = parser.parse_args(argv)
     lines = args.compose.read_text().splitlines(keepends=True)
     game_version = args.game_version or game_version_of(lines)
-    out, problems, listed, needed = pin(lines, game_version, fetch)
+    out, problems, notes, listed, needed = pin(lines, game_version, fetch)
     missing = {project: by for project, by in needed.items() if project not in listed}
     out, loader_problems = pin_loader(out, game_version, fetch)
     problems += loader_problems
     for problem in problems:
-        print(f"warning: {problem}", file=sys.stderr)
+        print(f"error: {problem}", file=sys.stderr)
+    for note in notes:
+        print(f"note: {note}", file=sys.stderr)
     projects = fetch("projects", {"ids": json.dumps(sorted({*listed, *missing}))}) if listed or missing else []
     for project in projects:
         if project["id"] in missing:

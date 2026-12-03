@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: mods fall back to beta, then alpha, by themselves (2026-12-03)
+
+- `scripts/pin_mods.py` picks, for each mod, the newest release for the game
+  version; if there is none, the newest beta; if none, the newest alpha. No
+  more `slug:beta` / `slug:alpha` opt-ins (old ones still parse). A mod moves
+  back to a release by itself once one exists, and a change of kind is printed
+  as `note: <slug>: now beta (was release; no release for 26.4)`.
+- A mod with no build at all for the game version is now an `error:` (still
+  exit 1, the line keeps its old pin), so a game version bump only needs you to
+  look at those. Picks for 26.3 are unchanged.
+
 ## Unreleased: anti-xray again, without Fast Noise (2026-12-03)
 
 - **AntiXray** (DrexHD, `anti-xray` 1.4.17) hides ores from x-ray clients

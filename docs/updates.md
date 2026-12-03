@@ -32,10 +32,11 @@ a Docker digest by hand unless a tool can't. If you need one:
 
 1. Find its slug: the last part of `modrinth.com/mod/<slug>`.
 2. Add a line under `MODRINTH_PROJECTS` in `compose.yml` with only the slug,
-   e.g. `appleskin`. For a beta or alpha build write `appleskin:beta` or
-   `appleskin:alpha`. A datapack takes a `datapack:` prefix.
-3. Pin it. This writes the version ID and number, and keeps `[beta]`/`[alpha]`
-   in the comment so later updates still allow that type:
+   e.g. `appleskin`. A datapack takes a `datapack:` prefix.
+3. Pin it. This writes the version ID and number. It takes the newest release
+   for the game version; if the mod has none, the newest beta; if none, the
+   newest alpha. A beta or alpha pin gets `[beta]`/`[alpha]` in its comment,
+   and moves to a release by itself once one exists:
 
    ```bash
    python3 scripts/pin_mods.py --write
@@ -72,7 +73,9 @@ Every Monday `mods.yml` runs `pin_mods.py --write` on `dev` and opens (or
 refreshes) one PR from `mods/update` into `dev`. It is never merged
 automatically. Before merging, read its warnings, then check out the branch and
 run `scripts/smoke-test.sh` and `server start local`. Alpha mods and loader
-bumps are the usual cause when something breaks.
+bumps are the usual cause when something breaks. A `note: <slug>: now beta`
+(or `now release`) means a mod changed kind; an `error:` means a mod has no
+build at all for the game version, and fails the job.
 
 Run the same thing by hand at any time: `python3 scripts/pin_mods.py` prints
 what would change, `--write` applies it.
@@ -95,9 +98,12 @@ back.
    python3 scripts/pin_mods.py
    ```
 
-   A warning `<slug>: no release-or-better fabric version for 26.4; left as is`
-   means that mod hasn't been updated yet. **Comment that line out.** It keeps
-   its old pin, which won't load on the new version.
+   Mods without a release for 26.4 fall back to the newest beta, then alpha,
+   by themselves; `note: <slug>: now beta (was release; …)` lists them. Decide
+   whether you're happy to run those. An
+   `error: <slug>: no fabric version at all … for 26.4` means that mod hasn't
+   been updated yet. **Comment that line out.** It keeps its old pin, which
+   won't load on the new version.
 4. Write the pins. This also moves the Fabric loader to the newest stable one
    for the new version:
 
