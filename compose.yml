@@ -86,8 +86,6 @@ services:
         forge-config-api-port:JpKvrr9J # 26.3.1 (needed by get-it-together-drops)
         lmd:a3ISt6Ob # 1.26.11.1
         almanac:mSuvUaBg # 1.26.11.1 (needed by lmd)
-        zfastnoise:spz6mS8r # 1.1.3+26.3
-        zconfig:tsgt79sG # 1.0.0+26.x (needed by zfastnoise)
         modernfix-mvus:pa9cAfYg # 5.27.20-build.2
 
         bookshelf-inspector:ShIoLf04 # 2.4+26.3
@@ -106,6 +104,8 @@ services:
         bluemap:SX74rxzP # 5.29-fabric
         vanish:KgeCcJWw # 1.6.16+26.3
         ledger:pxv5cN0d # 1.3.25
+        # Replaces zfastnoise, which refuses to load beside it (docs/antixray.md).
+        anti-xray:AU5FnTTj # fabric-1.4.17+26.3
         simple-voice-chat:x9jLR94Q # fabric-2.6.27+26.3 [beta]
         webcam-mod:SOF9XznV # fabric-4.4.1-26.3
         appleskin:PHjDtQay # 3.0.10+mc26.3

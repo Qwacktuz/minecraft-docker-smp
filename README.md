@@ -104,6 +104,10 @@ container use and kills in `world/ledger.sqlite` (in the backups, not in
 roll back in game, e.g. `/lg i` (inspect blocks by clicking), `/lg search
 player:Name range:20 after:2d`, `/lg rollback range:20 before:1h`.
 
+**Anti-xray.** [AntiXray](https://modrinth.com/mod/anti-xray) sends fake ores
+in place of hidden ones, so x-ray clients see noise. Why, what it costs and
+how to undo it: [docs/antixray.md](docs/antixray.md).
+
 **Pruning** deletes chunks nobody spent time in, while keeping builds, player
 homes, recent activity and a buffer around them. It can also run automatically
 every month on `stop`. Rules, dry runs and rollbacks: [docs/pruning.md](docs/pruning.md).
