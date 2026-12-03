@@ -101,5 +101,18 @@ class ComposeTests(unittest.TestCase):
                                     script.name)
 
 
+class ModListTests(unittest.TestCase):
+    def test_every_modrinth_entry_is_a_project_or_a_comment(self):
+        # mc-image-helper splits MODRINTH_PROJECTS on commas as well as
+        # newlines, so a comma in a comment turns the rest into a "project"
+        # and the server doesn't start.
+        text = (ROOT / "compose.yml").read_text()
+        block = re.search(r"MODRINTH_PROJECTS: \|\n((?: {8}.*\n|\n)+)", text).group(1)
+        entries = [e.strip() for e in re.split(r"[,\n]", block) if e.strip()]
+        self.assertGreater(len(entries), 10)
+        for entry in entries:
+            self.assertRegex(entry, r"^(#.*|[a-z0-9_.-]+(:[a-z0-9_.-]+)?:[A-Za-z0-9]{8}( +#.*)?)$")
+
+
 if __name__ == "__main__":
     unittest.main()

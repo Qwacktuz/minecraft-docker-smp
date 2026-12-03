@@ -11,6 +11,10 @@
   CPU for overworld generation and 10% for the Nether, and about 20% more
   CPU per chunk sent to players in mode 3. Tick times stayed the same. See
   [docs/antixray.md](docs/antixray.md).
+- Fixed the same day: a comma in the new comment in `MODRINTH_PROJECTS` broke
+  the start (`Project(s) could not be located`), because mc-image-helper
+  splits that list on commas as well. `tests/test_compose.py` now fails on
+  any entry that is neither a pinned project nor a comment.
 
 ## Unreleased: the bucket sizes upload without CreateBucket (2026-11-29)
 
