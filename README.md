@@ -125,7 +125,7 @@ The R2 backups and the OpenTofu state are separate and are never deleted.
 `start vps` deploys the current commit from GitHub, so push it first.
 
 **Outside devenv you need:** a running Docker daemon (OrbStack or Docker Desktop),
-the Tailscale app, and your Age key in `SOPS_AGE_KEY_FILE` (default
+the Tailscale app (on Windows: the Tailscale client inside WSL), and your Age key in `SOPS_AGE_KEY_FILE` (default
 `~/.config/sops/age/keys.txt`).
 
 ## What runs
@@ -263,6 +263,35 @@ devenv update        # bump the pinned tool versions (commit devenv.lock)
 Commits run ShellCheck, actionlint, nixfmt and `tofu fmt` hooks. CI runs
 `devenv test` on every push and pull request and never touches a server. The
 tests use mocks and dummy credentials.
+
+### Windows (WSL2)
+
+devenv needs Nix, which doesn't run on Windows itself, so use it inside WSL2.
+Everything above then works unchanged.
+
+1. In an admin PowerShell, run `wsl --install` (Ubuntu), reboot, and create
+   your Linux user.
+2. In Ubuntu, install Nix and devenv:
+   ```bash
+   sh <(curl -L https://nixos.org/nix/install) --daemon
+   nix profile install nixpkgs#devenv
+   ```
+   Optionally add direnv: `nix profile install nixpkgs#direnv`, then
+   `echo 'eval "$(direnv hook bash)"' >> ~/.bashrc`.
+3. **Docker:** Docker Desktop on Windows with *Settings → Resources → WSL
+   integration → Ubuntu* turned on. It plays OrbStack's part.
+4. **Tailscale inside WSL**, as its own tailnet device:
+   `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
+   MagicDNS through the Windows client is unreliable from WSL.
+5. Put the Age key at `~/.config/sops/age/keys.txt`, and set up git and SSH in
+   WSL.
+6. Clone into the Linux home folder (`~`), not `/mnt/c/…`: the Windows drive is
+   slow from WSL and loses the executable bits on the scripts. Then run
+   `devenv shell` and `validate`.
+
+WSL2 gets half the RAM by default. If `server start local` runs short, raise it
+in `%UserProfile%\.wslconfig` (`[wsl2]`, then `memory=12GB`). For an editor, use
+VS Code's WSL extension and run `code .` from inside the repo.
 
 ## Layout
 
