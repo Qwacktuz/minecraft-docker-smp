@@ -1,7 +1,8 @@
 # Backup and recovery
 
 The world is backed up hourly to R2 by the VPS (restic host `mc-backup-worker`),
-and copied into the vault bucket (`cactuz-mc-vault`) after every stop. Every
+and its newest snapshot is copied into the vault bucket (`cactuz-mc-vault`)
+after every stop ([below](#the-vault)). Every
 command here only considers `mc-backup-worker` snapshots.
 
 ## From the laptop: list, check, drill (read-only)
@@ -11,7 +12,7 @@ but no VPS. They write nothing to R2 or the vault.
 
 ```bash
 server backups               # snapshots in R2: ID, time, tags (pre-prune, pre-restore)
-server backups --vault       # the same for the vault, which keeps older snapshots too
+server backups --vault       # the same for the vault (the newest, and the last 30 days)
 server check                 # restic check, reading 5% of the data
 server check 25              # read 25% of the data
 server check 10 --vault      # check the vault instead
@@ -19,8 +20,8 @@ server drill                 # restore the newest vault snapshot locally, start 
 server drill <id>            # the same for one snapshot
 ```
 
-`server unpin <id>` (an ID from `server backups`, not `--vault`: tagging gives a
-snapshot a new ID, and the vault keeps the old ones) removes the `pre-prune` pin from a snapshot once its pruned
+`server unpin <id>` (an ID from `server backups`, not `--vault`: the vault's
+copies have their own IDs) removes the `pre-prune` pin from a snapshot once its pruned
 world is checked in game ([pruning.md](pruning.md)). It is the one backup command
 that writes, and only that tag.
 
@@ -78,7 +79,7 @@ anything.
 
 The newest 3 safety backups keep the `pre-restore` tag, and retention keeps
 tagged snapshots (`PRUNE_RESTIC_RETENTION` in compose.yml). Older ones fall back
-to normal retention; the vault keeps them for another 60 days.
+to normal retention. The vault doesn't keep tags: only the newest snapshots.
 
 ## Select a recovery point by hand
 
@@ -134,10 +135,57 @@ after rollback and verify health before reopening the server.
 restores the newest snapshot before the server starts. That is the normal way to
 move the world; use the manual steps above only to recover an *older* snapshot.
 
-## Restore from the vault
+## The vault
 
-If the backup bucket is ever damaged or emptied, the vault (`cactuz-mc-vault`) holds
-a full copy of the repository with the same password. On the laptop:
+The vault (`cactuz-mc-vault`) is the copy for when the backup bucket is
+damaged, emptied or deleted, e.g. with a leaked VPS key. It's a separate restic
+repository with its own R2 key, which only the laptop and the GitHub runner
+have. It is kept as small as possible.
+
+**At every stop** (and `server vault`), `bin/server` runs restic on the laptop
+or the GitHub runner (`vault_sync`):
+
+1. `restic copy` copies the newest VPS snapshot from the backup bucket into the
+   vault, only the data the vault doesn't have yet. Each bucket is reached
+   through restic's rclone backend, so each uses its own key.
+2. `restic forget` drops every vault snapshot but the newest (`VAULT_KEEP=1`),
+   except those taken in the last `VAULT_LOCK_DAYS` + 1 days (30 + 1).
+3. `--prune --max-unused unlimited` deletes the data no remaining snapshot uses,
+   and repacks no data.
+
+If the copy fails, nothing is forgotten, and a stop only warns (the VPS is
+already gone and R2 has the backup); run `server vault` later. A wiped backup
+bucket has nothing to copy, so it fails the same way. If the trim fails, the
+newest snapshot is in the vault anyway, and the next stop trims again.
+
+**The bucket lock.** An R2 bucket lock rule on the vault (Cloudflare dashboard
+→ R2 → `cactuz-mc-vault` → Settings → Bucket lock rules) refuses deletes of
+`data/`, `index/`, `keys/` and `snapshots/` for 30 days after upload. That's
+what makes the vault safe from a stolen key, and it's also why the vault holds
+about 30 days of copies, not one: restic can't delete them earlier. A delete the
+lock refuses only warns; it goes at a later stop.
+
+**If you suspect the backups were tampered with** (e.g. someone with the VPS
+key replaced or pruned them), the vault's 30 days are your window. Stop
+trimming until it's sorted: run every stop and `server vault` with
+`VAULT_KEEP=1000`, so nothing older is forgotten.
+
+**Making it smaller or bigger:**
+- A shorter lock keeps less: change the rule in the dashboard (e.g. to 7 days)
+  and set `VAULT_LOCK_DAYS` in `bin/server` to the same number, so `forget`
+  doesn't try deletes the lock refuses. Shorter also shrinks the window above.
+- `VAULT_KEEP` (in `bin/server`, or as an environment variable) keeps more of
+  the newest snapshots beyond the lock window.
+- **No vault at all:** remove the bucket lock rule, wait until the newest file
+  is 30 days old, delete the bucket, remove the `vault ||` line from `stop` in
+  `bin/server` and the `VAULT_*` keys from `infra.enc.env`. `server drill`
+  and the `--vault` options stop working, and the backups have one copy, in
+  the bucket the VPS can write.
+
+### Restore from the vault
+
+If the backup bucket is ever damaged or emptied, the vault holds a complete
+restic repository with the same password. On the laptop:
 
 ```bash
 sops exec-env secrets/infra.enc.env 'sops exec-env secrets/app.enc.env "
@@ -147,36 +195,10 @@ sops exec-env secrets/infra.enc.env 'sops exec-env secrets/app.enc.env "
 ```
 
 `server backups --vault`, `server check --vault` and `server drill` read the vault
-without this. To restore from it, copy it back with `rclone`, or point a restore at it the same
-way. The vault also holds the snapshots that retention removed from the backup
-bucket in the last 60 days.
-
-### How the vault is trimmed
-
-Every vault copy (`server vault`, and each `server stop`) ends with a trim, so
-the vault stays about the size of the backups plus two months of history
-instead of growing forever (`vault_trim` in `bin/server`,
-`scripts/vault_trim.py`):
-
-1. It lists the backup bucket and the vault, and records in the vault, in
-   `trim/pending.tsv`, when each vault file under `data/`, `index/` or
-   `snapshots/` was first seen missing from the backups. `config` and `keys/`
-   are never trimmed.
-2. A file missing for **60 days** in a row (`VAULT_TRIM_DAYS`, must be over the
-   30-day lock) is deleted. Restic's files never change, and a prune drops a
-   snapshot, the packs only it used and their indexes together, so they leave
-   the vault together too. A file back in the backups leaves the record.
-3. It refuses, deleting nothing and leaving the record as it was, when the
-   backup bucket has no restic config, keys, data or snapshots, or when more
-   than half of the vault's data files (`VAULT_TRIM_MAX_PERCENT`, default 50)
-   would go at once. A refusal only warns: the copy itself is complete.
-
-So a wiped backup bucket never empties the vault, and anything an attacker with
-the VPS key removes properly (`restic forget --prune`) stays in the vault for
-60 days. **If you suspect the backups were tampered with, run every stop and
-`server vault` with `VAULT_TRIM=0`** until it's sorted. After a big prune that
-the guard refuses, check the vault (`server check 10 --vault`), then allow it
-once: `VAULT_TRIM_MAX_PERCENT=100 server vault`.
+without this. To restore from it, copy the whole vault bucket into an empty
+backup bucket with `rclone`, or point a restore at it the same way. It only
+holds the newest snapshots (about 30 days of stops), not the older history or
+the `pre-prune`/`pre-restore` snapshots.
 
 ## Checking the backups
 

@@ -1,5 +1,20 @@
 # Changelog
 
+
+## Unreleased: a minimal vault (2026-12-17)
+
+- The vault keeps the newest snapshot instead of mirroring the backup bucket.
+  Each stop (and `server vault`) runs `restic copy` of the newest VPS snapshot
+  into the vault, then `forget --keep-last 1` and a prune that only deletes
+  unused data. Snapshots younger than the bucket lock (`VAULT_LOCK_DAYS`, 30)
+  stay until it runs out. Each bucket keeps its own key (restic's rclone
+  backend); the vault key still never reaches the VPS.
+- This replaces the file-by-file trim (`scripts/vault_trim.py`, `VAULT_TRIM*`,
+  `trim/pending.tsv`, which the first sync deletes). The vault no longer holds
+  older history or the `pre-prune`/`pre-restore` snapshots.
+- `VAULT_KEEP` and `VAULT_LOCK_DAYS` in `bin/server`; how to make the vault
+  smaller or remove it: [docs/backup.md](docs/backup.md#the-vault).
+
 ## Unreleased: mods fall back to beta, then alpha, by themselves (2026-12-03)
 
 - `scripts/pin_mods.py` picks, for each mod, the newest release for the game
