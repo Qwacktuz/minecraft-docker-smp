@@ -6,10 +6,6 @@ declare global {
 			/** The admin's email from Cloudflare Access, on /admin routes only. */
 			admin?: string;
 		}
-		interface Platform {
-			/** The Worker's ExecutionContext: waitUntil keeps it working after the response. */
-			context?: { waitUntil(promise: Promise<unknown>): void };
-		}
 	}
 }
 
