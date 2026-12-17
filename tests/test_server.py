@@ -238,7 +238,7 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT", "DISCORD_BOT_TOKEN", "MC_WHITELIST"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT", "DISCORD_BOT_TOKEN"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
@@ -678,22 +678,13 @@ class ServerTests(unittest.TestCase):
     def whitelist(self):
         return json.loads(Path(f"{self.log}.whitelist").read_text())
 
-    def test_whitelist_seed_copies_mc_whitelist_once(self):
-        result, calls = self.run_server("whitelist", "seed", WEB_BUCKET="web", MC_WHITELIST="Steve,Alex")
+    def test_whitelist_edits_whitelist_json_under_the_app_secrets(self):
+        result, calls = self.run_server("whitelist", "add", "Notch", WEB_BUCKET="web", WHITELIST_JSON='["Alex"]')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.whitelist(), ["Alex", "Steve"])
-        self.assertIn("2 players", result.stdout)
         [rcat] = [c for c in calls if c["argv"][:2] == ["rclone", "rcat"]]
         self.assertEqual(rcat["argv"][2], "backups:web/whitelist.json")
-        # Under the app secrets, with no rclone config file.
         self.assertEqual([Path(c["argv"][2]).name for c in calls if c["argv"][0] == "sops"], ["app.enc.env"])
         self.assertEqual(set(Path(f"{self.log}.rclone-config").read_text().split()), {"/dev/null"})
-        # A second seed would overwrite edits: refused.
-        result, calls = self.run_server("whitelist", "seed", WEB_BUCKET="web", MC_WHITELIST="X",
-                                        WHITELIST_JSON='["Alex"]')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("already exists", result.stderr)
-        self.assertFalse([c for c in calls if c["argv"][:2] == ["rclone", "rcat"]])
 
     def test_whitelist_add_remove_and_list(self):
         result, _ = self.run_server("whitelist", "add", "Notch", WEB_BUCKET="web", WHITELIST_JSON='["Alex"]')
@@ -708,17 +699,13 @@ class ServerTests(unittest.TestCase):
     def test_whitelist_refuses_bad_edits_and_writes_nothing(self):
         for argv, flags in ((("add", "no spaces"), {"WHITELIST_JSON": '["Alex"]'}),
                             (("remove", "Alex"), {"WHITELIST_JSON": '["Alex"]'}),  # never empty
-                            (("add", "Notch"), {}),  # not seeded yet
+                            (("add", "Notch"), {}),  # no whitelist.json
+                            (("seed",), {"WHITELIST_JSON": '["Alex"]'}),  # gone with MC_WHITELIST
                             (("add",), {"WHITELIST_JSON": '["Alex"]'})):
             with self.subTest(argv=argv):
                 result, calls = self.run_server("whitelist", *argv, WEB_BUCKET="web", **flags)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse([c for c in calls if c["argv"][:2] == ["rclone", "rcat"]])
-
-    def test_whitelist_list_before_the_seed_shows_mc_whitelist(self):
-        result, _ = self.run_server("whitelist", "list", WEB_BUCKET="web", MC_WHITELIST="Steve,Alex")
-        self.assertEqual((result.returncode, result.stdout), (0, "Alex\nSteve\n"))
-        self.assertIn("No whitelist.json yet", result.stderr)
 
     DISCORD_IDS = 'DISCORD_APP_ID = "123"            # comment\nDISCORD_GUILD_ID = "456"\n'
 
