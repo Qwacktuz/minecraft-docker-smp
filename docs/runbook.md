@@ -421,7 +421,7 @@ Checking, restoring and undoing.
    server backups
    ```
 
-2. **Laptop:** The vault also has snapshots retention removed from R2 in the last 60 days:
+2. **Laptop:** The vault keeps only the newest snapshot, plus the ones copied in the last 30 days:
 
    ```bash
    server backups --vault
@@ -500,6 +500,22 @@ Checking, restoring and undoing.
 
 2. With the VPS running, it takes a new safety backup first, so this is undoable too. With the VPS off, it starts the VPS from the safety backup instead of the newest one.
 
+### Make the vault smaller, or turn it off
+
+*When:* The vault holds about 30 days of stops and you want it smaller, or you don't want one.
+
+1. Every stop copies the newest snapshot into the vault, then forgets all but the newest (VAULT_KEEP=1). It can't forget what R2's bucket lock still protects (VAULT_LOCK_DAYS=30).
+2. **Cloudflare:** For a smaller vault, shorten the lock: R2 → cactuz-mc-vault → Settings → Bucket lock rules, e.g. 7 days.
+3. **Laptop:** Set VAULT_LOCK_DAYS in bin/server to the same number, commit and merge to main. The next stop (or this) trims it:
+
+   ```bash
+   server vault
+   ```
+
+4. To turn it off: remove the lock rule, wait until the newest file is 30 days old, delete the bucket, remove the vault line from stop in bin/server and the VAULT_* keys. Details: docs/backup.md#the-vault.
+
+> A shorter lock also means a stolen vault key could delete older copies sooner. With no vault, the only backups are in the bucket the VPS can write.
+
 ### Look at an old state without changing anything
 
 *When:* “What did spawn look like last month?”
@@ -521,7 +537,7 @@ Checking, restoring and undoing.
 
 *When:* server backups fails or lists nothing, and server check reports damage.
 
-1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world. Until this is sorted, put VAULT_TRIM=0 in front of every server vault and server stop, so the vault keeps everything it has.
+1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world. Until this is sorted, put VAULT_KEEP=1000 in front of every server vault and server stop, so the vault forgets nothing it has.
 2. **Laptop:** Confirm the vault has the world:
 
    ```bash
@@ -534,7 +550,7 @@ Checking, restoring and undoing.
    server drill
    ```
 
-4. **Laptop:** Copy the vault back into the backup bucket with rclone (vault → backups, the reverse of vault_copy in bin/server), then:
+4. **Laptop:** Copy the whole vault bucket into an empty backup bucket with rclone. The vault is a complete restic repository with the same password. Then:
 
    ```bash
    server check 25
@@ -546,7 +562,7 @@ Checking, restoring and undoing.
    server start vps
    ```
 
-> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. The vault's own trim refuses while the backups look empty, and only removes files that were gone from the backups for 60 days. See docs/backup.md#restore-from-the-vault.
+> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. With nothing to copy, the vault's trim doesn't run, and it never forgets what the lock still protects. See docs/backup.md#the-vault.
 
 ## Pruning
 

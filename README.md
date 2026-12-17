@@ -19,7 +19,7 @@ server stop local        # only the local copy (needed when the VPS runs too)
 server status            # where is it running, and when was the last backup?
 server prune --dry-run   # which unused chunks would pruning delete?
 server prune             # back up, then delete unused chunks on the VPS
-server vault             # copy the backups into the locked vault bucket now
+server vault             # copy the newest backup into the vault bucket, trim the rest
 server start staging     # a throwaway test VPS (mc-staging) from the newest backup
 server stop staging      # delete it again (nothing is backed up)
 server tofu plan         # run OpenTofu by hand with the encrypted credentials
@@ -183,16 +183,16 @@ On the VPS, `stop` does these in order, and stops at any failure with the VPS st
 4. Shuts down and publishes `world.zip`, the web app's backup list and
    whitelist, and the web map. A failed upload only warns.
 5. Deletes the VPS.
-6. Copies the backup repository into the **vault** bucket from your laptop. That
-   needs `rclone`, which devenv provides.
+6. Copies the newest backup into the **vault** bucket from your laptop (or the
+   GitHub runner), then trims the vault. That needs `restic` and `rclone`, which
+   devenv provides.
 
-The copy only ever adds files. R2 bucket locks keep them for 30 days, and the VPS
-has no key for it, so even a compromised server can't destroy the backups. So the
-vault doesn't grow forever, the same step then deletes files that retention
-dropped from the backups at least 60 days earlier, and refuses when the backups
-look wiped ([docs/backup.md](docs/backup.md#how-the-vault-is-trimmed)). Copy
-again any time with `server vault`. Restoring from the vault:
-[docs/backup.md](docs/backup.md#restore-from-the-vault).
+The vault is a second, minimal copy: the newest snapshot, plus what R2's bucket
+lock still protects (snapshots copied in the last 30 days). The lock refuses
+deletes for 30 days, and the VPS has no key for the vault, so even a compromised
+server or a leaked VPS key can't destroy it. Run it again any time with
+`server vault`. What it keeps, how to make it smaller, and restoring from it:
+[docs/backup.md](docs/backup.md#the-vault).
 
 ## Secrets
 

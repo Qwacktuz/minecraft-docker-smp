@@ -180,7 +180,8 @@ Built and tested on 2026-11-21 (see "The pre-built image on Hetzner" below).
 
 ## Read-only findings
 
-- **The vault copy streams through the laptop.** `vault_copy` runs
+- **The vault copy streams through the laptop.** (Since 2026-12-17 it is
+  `restic copy` of the newest snapshot, `vault_sync`; the same holds.) It ran
   `rclone copy backups:… vault:…` between two remotes with different keys.
   rclone can only copy server side within one remote (one set of
   credentials), so every new file is downloaded to the laptop (or the GitHub
