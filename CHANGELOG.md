@@ -12,6 +12,10 @@
   Deploy order: `server watchdog`, then `server web`.
 - `server web` registers the command when `DISCORD_BOT_TOKEN` is in
   `secrets/infra.enc.env`. Setup: [docs/discord-bot.md](docs/discord-bot.md).
+- **The whitelist moved out of the secrets** into `whitelist.json` in the web
+  bucket (`server whitelist [add|remove <name>]`). `MC_WHITELIST` is no longer
+  read from `secrets/app.enc.env`. A deploy stops if `whitelist.json` is
+  missing or bad. Ops stay in `MC_OPS`.
 
 ## Unreleased: a minimal vault (2026-12-17)
 

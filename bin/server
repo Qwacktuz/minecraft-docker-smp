@@ -25,9 +25,8 @@
 #   bin/server watchdog      deploy the idle auto-stop Worker (watchdog/, Cloudflare)
 #   bin/server web           deploy the web app (web/, Cloudflare): status page + admin
 #                            + the Discord bot (docs/discord-bot.md)
-#   bin/server whitelist [list|add <name>|remove <name>|seed]
-#                            the whitelist (whitelist.json in WEB_BUCKET); seed
-#                            copies MC_WHITELIST there once
+#   bin/server whitelist [list|add <name>|remove <name>]
+#                            the whitelist (whitelist.json in WEB_BUCKET)
 #
 # Backups (read-only; they work from the laptop with no VPS):
 #   bin/server backups [--vault]        list the snapshots with their dates and tags
@@ -858,12 +857,11 @@ phase_lines() {
 # --- The whitelist -------------------------------------------------------------
 
 # whitelist.json in WEB_BUCKET is the whitelist: the Discord bot and /admin edit
-# it, and scripts/deploy.sh hands it to the game at every start. Until it
-# exists, MC_WHITELIST in secrets/app.enc.env is used; `seed` copies that over
-# once. Ops stay in MC_OPS. docs/discord-bot.md#the-whitelist.
+# it too, and scripts/deploy.sh hands it to the game at every start. Ops stay in
+# MC_OPS. docs/discord-bot.md#the-whitelist.
 whitelist_args() {
   case "${1:-list}" in
-    list | seed) [[ $# -le 1 ]] || usage 1 >&2 ;;
+    list) [[ $# -le 1 ]] || usage 1 >&2 ;;
     add | remove) [[ $# -eq 2 ]] || die "usage: server whitelist ${1} <name>" ;;
     *) usage 1 >&2 ;;
   esac
@@ -871,29 +869,16 @@ whitelist_args() {
 }
 
 # Runs under `secrets app`, with the native rclone.
-# shellcheck disable=SC2154 # WEB_BUCKET and MC_WHITELIST come from sops exec-env
+# shellcheck disable=SC2154 # WEB_BUCKET comes from sops exec-env
 whitelist_edit() {
   need rclone python3
   [[ -n "${WEB_BUCKET:-}" ]] || die "WEB_BUCKET is not set in secrets/app.enc.env (docs/web.md)"
   backups_remote
-  local file="backups:$WEB_BUCKET/whitelist.json" script="$ROOT/scripts/whitelist.py" found names
-  found=$(rclone lsf --files-only --include /whitelist.json "backups:$WEB_BUCKET") ||
-    die "could not reach $WEB_BUCKET"
+  local file="backups:$WEB_BUCKET/whitelist.json" script="$ROOT/scripts/whitelist.py" names
+  names=$(rclone cat "$file" | python3 "$script" csv) || die "could not read whitelist.json from $WEB_BUCKET"
   case $1 in
-    list)
-      if [[ -z "$found" ]]; then
-        echo "No whitelist.json yet; the server uses MC_WHITELIST from the secrets ('server whitelist seed' moves it):" >&2
-        python3 "$script" json "${MC_WHITELIST:-}" | python3 "$script" csv | tr ',' '\n'
-      else
-        rclone cat "$file" | python3 "$script" csv | tr ',' '\n'
-      fi ;;
-    seed)
-      [[ -z "$found" ]] || die "whitelist.json already exists in $WEB_BUCKET; edit it with 'server whitelist add|remove'"
-      names=$(python3 "$script" json "${MC_WHITELIST:-}") || die "MC_WHITELIST in the secrets is empty or invalid"
-      printf '%s\n' "$names" | rclone rcat "$file" || die "could not write whitelist.json"
-      say "whitelist.json now holds MC_WHITELIST's $(python3 "$script" csv <<< "$names" | tr ',' '\n' | wc -l | tr -d ' ') players. It applies at the next start." ;;
+    list) tr ',' '\n' <<< "$names" ;;
     add | remove)
-      [[ -n "$found" ]] || die "no whitelist.json yet: run 'server whitelist seed' first"
       names=$(rclone cat "$file" | python3 "$script" "$1" "$2") || die "could not $1 $2"
       printf '%s\n' "$names" | rclone rcat "$file" || die "could not write whitelist.json"
       say "Saved. It applies at the next start, or now with a redeploy ('server start vps')." ;;

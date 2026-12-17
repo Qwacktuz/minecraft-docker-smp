@@ -43,7 +43,7 @@ services:
       EXISTING_OPS_FILE: "SYNCHRONIZE"
       OPS: "${MC_OPS:-}"
       EXISTING_WHITELIST_FILE: "SYNCHRONIZE"
-      WHITELIST: "${MC_WHITELIST:?Set MC_WHITELIST in .env}"
+      WHITELIST: "${MC_WHITELIST:?scripts/deploy.sh sets MC_WHITELIST from whitelist.json}"
       ENFORCE_WHITELIST: true
       ENABLE_WHITELIST: true
 

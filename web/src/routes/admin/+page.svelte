@@ -287,9 +287,9 @@
 			</table>
 		</div>
 		<p class="muted" style="font-size:0.85rem;margin-bottom:0">
-			The list comes from <code>MC_WHITELIST</code> in <code>secrets/app.enc.env</code>: every start
-			replaces the server's whitelist with it, so <code>/whitelist add</code> in game only lasts until
-			the next start.
+			The list comes from <code>whitelist.json</code> in the web bucket (<code>server whitelist</code>):
+			every start replaces the server's whitelist with it, so <code>/whitelist add</code> in game only
+			lasts until the next start.
 		</p>
 	{/if}
 </section>

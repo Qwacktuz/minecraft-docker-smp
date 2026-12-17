@@ -110,19 +110,17 @@ Whitelist, ops, griefing and bots.
 
 *When:* A new player joins the group, or someone leaves.
 
-1. **Laptop:** Edit MC_WHITELIST (comma-separated names):
+1. **Laptop:** Add or remove the name in `whitelist.json` (no commit needed):
 
    ```bash
-   sops secrets/app.enc.env
+   server whitelist add Name
    ```
 
-2. **Laptop:** Commit and push to dev, then merge dev into main.
+   (`server whitelist remove Name` to remove; `server whitelist` lists everyone.)
 
-   ```bash
-   git commit -am "chore: whitelist" && git push
-   ```
+2. **Website:** Redeploy if the server is running. Otherwise it applies at the next start.
 
-3. **Website:** Redeploy if the server is running. Otherwise it applies at the next start.
+Details: [discord-bot.md](discord-bot.md#the-whitelist).
 
 > In-game /whitelist add works right away, but SYNCHRONIZE wipes it at the next restart. Use both when someone is waiting.
 
@@ -130,7 +128,7 @@ Whitelist, ops, griefing and bots.
 
 *When:* A trusted player needs /op powers.
 
-1. **Laptop:** Edit MC_OPS the same way, commit, push and merge to main, then redeploy.
+1. **Laptop:** Edit MC_OPS (comma-separated names) in the secrets, commit, push and merge to main, then redeploy.
 
    ```bash
    sops secrets/app.enc.env

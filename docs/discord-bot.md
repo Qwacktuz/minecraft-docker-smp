@@ -116,21 +116,11 @@ It isn't in git: the repository is public, and the list doesn't need encrypting
 (the names already show on the status page and the leaderboard). The Worker
 never sees `app.enc.env`.
 
-**Safety.** If `whitelist.json` exists but can't be read, isn't a list of valid
+**Safety.** If `whitelist.json` is missing, can't be read, isn't a list of valid
 Minecraft names, or is empty, the deploy stops before touching the game.
+`MC_WHITELIST` is no longer in the secrets; deploy.sh writes it from this file.
 
-**The move from `MC_WHITELIST`.** Until `whitelist.json` exists, the deploy
-keeps using `MC_WHITELIST` from the secrets. Move it over once:
-
-```bash
-server whitelist seed
-```
-
-```bash
-server whitelist
-```
-
-The second command lists the names. Commands:
+Commands:
 
 - `server whitelist`: list the names.
 - `server whitelist add <name>`: add a player.
