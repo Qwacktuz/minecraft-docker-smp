@@ -19,7 +19,7 @@
 #                            rebuild only if the world ran in the last 7 days;
 #                            delete the image after 30 days without play
 #   bin/server prune         delete rarely visited chunks on the VPS (--dry-run)
-#   bin/server vault         copy the backups into the locked vault bucket now
+#   bin/server vault         copy the newest backup into the vault bucket, trim the rest
 #   bin/server tofu <args>   run OpenTofu by hand with the infra secrets
 #   bin/server watchdog      deploy the idle auto-stop Worker (watchdog/, Cloudflare)
 #   bin/server web           deploy the web app (web/, Cloudflare): status page + admin
@@ -210,16 +210,29 @@ verified_backup() {
   say "Backup ${SNAPSHOT_ID:0:8} verified in R2."
 }
 
-# Copies the backup repository's files into the vault bucket. Runs on the
-# laptop (or the GitHub runner) under both secret files: it reads the backups
-# with the VPS key and writes with the vault key, which never reaches the VPS.
-# Only adds files, so R2 bucket locks can stop anything in the vault from being
-# deleted for 30 days.
-# A copy of the vault is a complete restic repository (same password).
+# The vault: a second restic repository in its own bucket (VAULT_BUCKET), kept
+# as small as possible. It holds the newest VPS snapshot, plus whatever R2's
+# bucket lock still protects: the lock refuses deletes for VAULT_LOCK_DAYS
+# (a rule set in the Cloudflare dashboard; keep the two numbers the same), so
+# what was copied in that window stays until it runs out.
+#
+# Runs on the laptop (or the GitHub runner) under both secret files, with the
+# native restic and rclone from devenv: restic's rclone backend gives each
+# bucket its own key (R2_* for the backups, VAULT_* for the vault), and the
+# vault key never reaches the VPS.
+#   1. restic copy: the newest VPS snapshot, only the data the vault lacks.
+#   2. forget: every snapshot but the newest VAULT_KEEP, except those younger
+#      than the lock (restic only warns about a delete the lock refuses).
+#   3. prune --max-unused unlimited: deletes only data no snapshot uses, and
+#      repacks no data. A refused delete only warns; it goes at a later prune.
+VAULT_LOCK_DAYS=${VAULT_LOCK_DAYS:-30}
+VAULT_KEEP=${VAULT_KEEP:-1}
 # R2_* and VAULT_* come from `secrets all` (SC2031: lib.sh restic() reads ./.env in a subshell).
 # shellcheck disable=SC2154,SC2031
-vault_copy() {
-  need rclone
+vault_sync() {
+  need rclone restic
+  [[ "$VAULT_LOCK_DAYS" =~ ^[0-9]+$ && "$VAULT_KEEP" =~ ^[1-9][0-9]*$ ]] ||
+    die "VAULT_LOCK_DAYS must be a number and VAULT_KEEP at least 1"
   export RCLONE_CONFIG_BACKUPS_TYPE=s3 RCLONE_CONFIG_BACKUPS_PROVIDER=Cloudflare \
     RCLONE_CONFIG_BACKUPS_ENDPOINT="$R2_ENDPOINT" \
     RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
@@ -228,14 +241,20 @@ vault_copy() {
     RCLONE_CONFIG_VAULT_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_VAULT_NO_CHECK_BUCKET=true \
     RCLONE_CONFIG_VAULT_ACCESS_KEY_ID="$VAULT_ACCESS_KEY_ID" \
     RCLONE_CONFIG_VAULT_SECRET_ACCESS_KEY="$VAULT_SECRET_ACCESS_KEY"
-  # Restic files are content-addressed and never change, so existing ones are skipped.
-  rclone copy "backups:$R2_BUCKET_NAME" "vault:$VAULT_BUCKET" --ignore-existing \
-    --include "/config" --include "/keys/**" --include "/data/**" \
-    --include "/index/**" --include "/snapshots/**" --transfers 8 --stats-one-line --stats 30s
+  # Both repositories have the same password (the vault began as a copy).
+  export RESTIC_FROM_PASSWORD=$RESTIC_PASSWORD
+  local vault=(command restic -r "rclone:vault:$VAULT_BUCKET" --retry-lock 2m)
+  "${vault[@]}" copy --from-repo "rclone:backups:$R2_BUCKET_NAME" --host "$WORLD_HOST" latest ||
+    { echo "server: could not copy the newest snapshot into the vault" >&2; return 1; }
+  # A day on top of the lock: a snapshot is timed when it was taken, its file
+  # when it was copied, which can be a little later.
+  "${vault[@]}" forget --host "$WORLD_HOST" --keep-last "$VAULT_KEEP" \
+    --keep-within "$((VAULT_LOCK_DAYS + 1))d" --prune --max-unused unlimited ||
+    echo "warning: could not trim the vault; the newest snapshot is in it, and the next stop trims it again" >&2
 }
 vault() {
-  say "Copying the backups into the vault bucket ($VAULT_BUCKET)..."
-  secrets all _vault-copy
+  say "Copying the newest backup into the vault bucket ($VAULT_BUCKET) and trimming it..."
+  secrets all _vault-sync
 }
 
 # Pauses the backup alert check (healthchecks.io) while the server is stopped,
@@ -528,7 +547,7 @@ stop() {
     echo "warning: could not remove $HOST from the tailnet; delete it in the Tailscale admin console" >&2
   secrets all _pause-alerts ||
     echo "warning: could not pause the backup alert check; expect an alert" >&2
-  vault || echo "warning: could not copy the backups into the vault; run 'bin/server vault' later" >&2
+  vault || echo "warning: could not copy the newest backup into the vault; run 'bin/server vault' later" >&2
   say "Stopped. The world is safe in R2."
   NOTIFY_FAILURE=
   notify "🔴 The server is stopped and the world is backed up ($(run_origin))"
@@ -880,7 +899,7 @@ unpin() {
   [[ -n "${1:-}" ]] || usage 1 >&2
   local id=$1
   [[ "$id" =~ ^[0-9a-f]{8,64}$ ]] || die "'$id' is not a snapshot ID"
-  confirm "Unpin snapshot $id? Normal retention may then delete it from R2 (the vault keeps its copy)."
+  confirm "Unpin snapshot $id? Normal retention may then delete it from R2 (the vault only keeps the newest snapshot)."
   if [[ "$(where_running)" == vps ]]; then
     vps_restic tag --remove pre-prune "$id" >/dev/null || die "could not unpin $id"
   else
@@ -1103,7 +1122,7 @@ case "${1:-} ${2:-}" in
   # Hidden commands: `secrets` runs these with the decrypted values in the environment.
   "_tofu "*) shift; backend_guard; tofu -chdir="$ROOT/infra" "$@" ;;
   "_tofu-init "*) tofu_init ;;
-  "_vault-copy "*) vault_copy ;;
+  "_vault-sync "*) vault_sync ;;
   "_pause-alerts "*) pause_alerts ;;
   "_forget-device "*) forget_device "$2" ;;
   "_notify "*) discord_post "$2" ;;

@@ -1,7 +1,8 @@
 # Backup and recovery
 
 The world is backed up hourly to R2 by the VPS (restic host `mc-backup-worker`),
-and copied into the vault bucket (`cactuz-mc-vault`) after every stop. Every
+and its newest snapshot is copied into the vault bucket (`cactuz-mc-vault`)
+after every stop ([below](#the-vault)). Every
 command here only considers `mc-backup-worker` snapshots.
 
 ## From the laptop: list, check, drill (read-only)
@@ -11,7 +12,7 @@ but no VPS. They write nothing to R2 or the vault.
 
 ```bash
 server backups               # snapshots in R2: ID, time, tags (pre-prune, pre-restore)
-server backups --vault       # the same for the vault, which keeps older snapshots too
+server backups --vault       # the same for the vault (the newest, and the last 30 days)
 server check                 # restic check, reading 5% of the data
 server check 25              # read 25% of the data
 server check 10 --vault      # check the vault instead
@@ -77,7 +78,7 @@ anything.
 
 The newest 3 safety backups keep the `pre-restore` tag, and retention keeps
 tagged snapshots (`PRUNE_RESTIC_RETENTION` in compose.yml). Older ones fall back
-to normal retention; the vault keeps them all.
+to normal retention. The vault doesn't keep tags: only the newest snapshots.
 
 ## Select a recovery point by hand
 
@@ -133,10 +134,53 @@ after rollback and verify health before reopening the server.
 restores the newest snapshot before the server starts. That is the normal way to
 move the world; use the manual steps above only to recover an *older* snapshot.
 
-## Restore from the vault
+## The vault
 
-If the backup bucket is ever damaged or emptied, the vault (`cactuz-mc-vault`) holds
-a full copy of the repository with the same password. On the laptop:
+The vault (`cactuz-mc-vault`) is the copy for when the backup bucket is
+damaged, emptied or deleted, e.g. with a leaked VPS key. It's a separate restic
+repository with its own R2 key, which only the laptop and the GitHub runner
+have. It is kept as small as possible.
+
+**At every stop** (and `server vault`), `bin/server` runs restic on the laptop
+or the GitHub runner (`vault_sync`):
+
+1. `restic copy` copies the newest VPS snapshot from the backup bucket into the
+   vault, only the data the vault doesn't have yet. Each bucket is reached
+   through restic's rclone backend, so each uses its own key.
+2. `restic forget` drops every vault snapshot but the newest (`VAULT_KEEP=1`),
+   except those taken in the last `VAULT_LOCK_DAYS` + 1 days (30 + 1).
+3. `--prune --max-unused unlimited` deletes the data no remaining snapshot uses,
+   and repacks no data.
+
+If the copy fails, the stop only warns (the VPS is already gone and R2 has the
+backup); run `server vault` later. If the trim fails, the newest snapshot is in
+the vault anyway, and the next stop trims again.
+
+**The bucket lock.** An R2 bucket lock rule on the vault (Cloudflare dashboard
+→ R2 → `cactuz-mc-vault` → Settings → Bucket lock rules) refuses deletes of
+`data/`, `index/`, `keys/` and `snapshots/` for 30 days after upload. That's
+what makes the vault safe from a stolen key, and it's also why the vault holds
+about 30 days of copies, not one: restic can't delete them earlier. A delete the
+lock refuses only warns; it goes at a later stop. Restic's own `locks/` aren't
+covered, so they can be removed.
+
+**Making it smaller or bigger:**
+- A shorter lock keeps less: change the rule in the dashboard (e.g. to 7 days)
+  and set `VAULT_LOCK_DAYS` in `bin/server` to the same number, so `forget`
+  doesn't try deletes the lock refuses. Shorter also means a stolen vault key
+  could delete older copies sooner.
+- `VAULT_KEEP` (in `bin/server`, or as an environment variable) keeps more of
+  the newest snapshots beyond the lock window.
+- **No vault at all:** remove the bucket lock rule, wait until the newest file
+  is 30 days old, delete the bucket, remove the `vault ||` line from `stop` in
+  `bin/server` and the `VAULT_*` keys from `infra.enc.env`. `server drill`
+  and the `--vault` options stop working, and the backups have one copy, in
+  the bucket the VPS can write.
+
+### Restore from the vault
+
+If the backup bucket is ever damaged or emptied, the vault holds a complete
+restic repository with the same password. On the laptop:
 
 ```bash
 sops exec-env secrets/infra.enc.env 'sops exec-env secrets/app.enc.env "
@@ -146,9 +190,10 @@ sops exec-env secrets/infra.enc.env 'sops exec-env secrets/app.enc.env "
 ```
 
 `server backups --vault`, `server check --vault` and `server drill` read the vault
-without this. To restore from it, copy it back with `rclone`, or point a restore at it the same
-way. The vault never deletes anything, so it also holds snapshots that retention
-has already removed from the backup bucket.
+without this. To restore from it, copy the whole vault bucket into an empty
+backup bucket with `rclone`, or point a restore at it the same way. It only
+holds the newest snapshots (about 30 days of stops), not the older history or
+the `pre-prune`/`pre-restore` snapshots.
 
 ## Checking the backups
 

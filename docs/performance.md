@@ -180,14 +180,12 @@ Built and tested on 2026-11-21 (see "The pre-built image on Hetzner" below).
 
 ## Read-only findings
 
-- **The vault copy streams through the laptop.** `vault_copy` runs
-  `rclone copy backups:… vault:…` between two remotes with different keys.
-  rclone can only copy server side within one remote (one set of
-  credentials), so every new file is downloaded to the laptop (or the GitHub
-  runner) and uploaded again. It's incremental (`--ignore-existing`), so a
-  normal stop moves only that day's new packs. Copying inside R2 would need
-  one key with access to both buckets, which the separate vault key exists
-  to avoid. No change suggested.
+- **The vault copy streams through the laptop.** Every new file is downloaded
+  to the laptop (or the GitHub runner) and uploaded again, because the two
+  buckets have different keys. Copying inside R2 would need one key with
+  access to both, which the separate vault key exists to avoid. Since
+  2026-12-17 it is `restic copy` of the newest snapshot (`vault_sync`), which
+  moves only the data the vault lacks.
 
 ## Staging runs on Hetzner (2026-11-21, cx33 in hel1)
 

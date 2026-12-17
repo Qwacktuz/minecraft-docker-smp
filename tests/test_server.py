@@ -96,6 +96,16 @@ elif name == "docker":
         sys.exit(1)
     if "snapshots" in args:
         snapshots()
+elif name == "restic":
+    # The native restic of the vault sync: record which keys and password it got.
+    with open(os.environ["MOCK_LOG"] + ".vault-env", "a") as seen:
+        seen.write(json.dumps({k: os.environ.get(k) for k in (
+            "RESTIC_PASSWORD", "RESTIC_FROM_PASSWORD", "RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID",
+            "RCLONE_CONFIG_VAULT_ACCESS_KEY_ID", "RCLONE_CONFIG_VAULT_SECRET_ACCESS_KEY")}) + "\n")
+    if "copy" in args and flag("VAULT_COPY_FAIL"):
+        sys.exit(1)
+    if "forget" in args and flag("VAULT_FORGET_FAIL"):
+        sys.exit(1)
 elif name == "tailscale" and args[:2] == ["ip", "-4"] and os.environ.get("TS_IP"):
     print(os.environ["TS_IP"])
 elif name == "ssh":
@@ -186,7 +196,7 @@ class ServerTests(unittest.TestCase):
             'mkdir -p data/minecraft/world && touch data/minecraft/world/level.dat\n')
         mocks = root / "mocks"
         mocks.mkdir()
-        for name in ("tofu", "docker", "ssh", "git", "tailscale", "sops", "sleep", "curl", "rclone"):
+        for name in ("tofu", "docker", "ssh", "git", "tailscale", "sops", "sleep", "curl", "rclone", "restic"):
             path = mocks / name
             path.write_text(f"#!{sys.executable}\n" + MOCK)
             path.chmod(0o755)
@@ -200,13 +210,15 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT",
+                         "VAULT_KEEP", "VAULT_LOCK_DAYS"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
         result = subprocess.run(["bash", str(root / "bin/server"), *argv], env=env,
                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
+        self.log = log
         repos = Path(f"{log}.repos")
         self.repos = repos.read_text().splitlines() if repos.exists() else []
         return result, calls
@@ -254,7 +266,7 @@ class ServerTests(unittest.TestCase):
     def test_stop_copies_the_backups_into_the_vault_after_destroy(self):
         result, calls = self.run_server("stop", VPS="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        vault = self.find(calls, "_vault-copy")[0]
+        vault = self.find(calls, "_vault-sync")[0]
         self.assertLess(self.find(calls, "destroy")[0], vault)
         # The vault key is only decrypted on the laptop, never sent to the VPS.
         for call in calls:
@@ -279,15 +291,57 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.find(calls, "healthchecks.io"))
 
-    def test_vault_copy_runs_under_both_secret_files(self):
-        _, calls = self.run_server("vault")
+    def test_vault_sync_runs_under_both_secret_files(self):
+        result, calls = self.run_server("vault")
+        self.assertEqual(result.returncode, 0, result.stderr)
         files = [Path(call["argv"][2]).name for call in calls if call["argv"][0] == "sops"]
         self.assertEqual(files, ["app.enc.env", "infra.enc.env"])
-        self.assertIn("_vault-copy", [c for c in calls if c["argv"][0] == "sops"][-1]["argv"][3])
-        # rclone reads the backups bucket and writes the vault, keys by environment only.
-        rclone = calls[self.find(calls, "rclone copy")[0]]["argv"]
-        self.assertEqual(rclone[2:4], ["backups:backups", "vault:cactuz-mc-vault"])
-        self.assertNotIn("vault-secret", " ".join(rclone))
+        self.assertIn("_vault-sync", [c for c in calls if c["argv"][0] == "sops"][-1]["argv"][3])
+
+    def test_vault_sync_copies_the_newest_snapshot_then_trims(self):
+        result, calls = self.run_server("vault")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restic = [call["argv"] for call in calls if call["argv"][0] == "restic"]
+        self.assertEqual(len(restic), 2)
+        copy, forget = restic
+        # Each bucket through restic's rclone backend, so each has its own key.
+        self.assertEqual(copy[1:3], ["-r", "rclone:vault:cactuz-mc-vault"])
+        self.assertEqual(copy[copy.index("copy"):],
+                         ["copy", "--from-repo", "rclone:backups:backups",
+                          "--host", "mc-backup-worker", "latest"])
+        self.assertEqual(forget[1:3], ["-r", "rclone:vault:cactuz-mc-vault"])
+        tail = forget[forget.index("forget"):]
+        self.assertEqual(tail, ["forget", "--host", "mc-backup-worker", "--keep-last", "1",
+                                "--keep-within", "31d", "--prune", "--max-unused", "unlimited"])
+        # Keys and the password only in the environment, never in arguments.
+        for argv in restic:
+            self.assertNotIn("vault-secret", " ".join(argv))
+            self.assertNotIn("restic-secret", " ".join(argv))
+        seen = [json.loads(line) for line in Path(f"{self.log}.vault-env").read_text().splitlines()]
+        self.assertEqual(seen[0], {"RESTIC_PASSWORD": "restic-secret", "RESTIC_FROM_PASSWORD": "restic-secret",
+                                   "RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID": "r2-id",
+                                   "RCLONE_CONFIG_VAULT_ACCESS_KEY_ID": "vault-id",
+                                   "RCLONE_CONFIG_VAULT_SECRET_ACCESS_KEY": "vault-secret"})
+
+    def test_vault_sync_settings(self):
+        _, calls = self.run_server("vault", VAULT_KEEP="3", VAULT_LOCK_DAYS="7")
+        forget = next(c["argv"] for c in calls if c["argv"][0] == "restic" and "forget" in c["argv"])
+        self.assertEqual(forget[forget.index("--keep-last"):][:4], ["--keep-last", "3", "--keep-within", "8d"])
+        result, calls = self.run_server("vault", VAULT_KEEP="0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse([c for c in calls if c["argv"][0] == "restic"])
+
+    def test_a_failed_vault_copy_skips_the_trim_and_a_failed_trim_only_warns(self):
+        result, calls = self.run_server("vault", VAULT_COPY_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.find(calls, "forget"))
+        result, calls = self.run_server("vault", VAULT_FORGET_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("could not trim the vault", result.stderr)
+        # From a stop, a failed copy only warns: the VPS is gone and R2 has the backup.
+        result, calls = self.run_server("stop", VPS="1", VAULT_COPY_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("run 'bin/server vault' later", result.stderr)
 
     def test_stop_aborts_when_snapshot_is_stale(self):
         result, calls = self.run_server("stop", VPS="1", SNAP_TIME=iso(-3600))
@@ -659,7 +713,7 @@ class ServerTests(unittest.TestCase):
         self.assertLess(down, destroy)
         self.assertEqual(calls[destroy]["tf_vars"]["server_name"], "mc-staging")
         for text in ("backup now", "check", "publish-", "_forget-device", "_pause-alerts",
-                     "_vault-copy", "rclone"):
+                     "_vault-sync", "rclone", "restic copy"):
             self.assertFalse(self.find(calls, text), text)
         self.assertEqual(self.discord_posts(calls), [])
 
