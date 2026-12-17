@@ -11,7 +11,7 @@ and the server next starts or redeploys.
 |---|---|---|---|
 | Mods and datapacks | `MODRINTH_PROJECTS` in `compose.yml` (`slug:versionID # number`) | Modrinth | `scripts/pin_mods.py`; weekly PR from `.github/workflows/mods.yml` |
 | Fabric loader | `FABRIC_LOADER_VERSION` in `compose.yml` | meta.fabricmc.net | `pin_mods.py`, with the mods |
-| Minecraft | `VERSION` in `compose.yml` | your choice | by hand ([below](#a-new-minecraft-version)) |
+| Minecraft | `VERSION` in `compose.yml` | Mojang's version list | `scripts/new_version.py`; PR from `.github/workflows/version.yml` once settled ([below](#a-new-minecraft-version)) |
 | Docker images | `compose.yml`, `scripts/lib.sh` (`image:tag@sha256:digest`) | Docker Hub | Renovate PRs |
 | GitHub Actions | `.github/workflows/*.yml` (commit SHA, tag in a comment) | the action's releases | Renovate PRs |
 | OpenTofu providers | `infra/.terraform.lock.hcl` | the provider registry | Renovate PRs |
@@ -82,71 +82,138 @@ what would change, `--write` applies it.
 
 ## A new Minecraft version
 
-A world can't be downgraded once a newer version has opened it, so keep a way
-back.
+A world can't be downgraded once a newer version has opened it. So this is
+automated up to a PR, and the last step, the switch, is yours.
 
-1. Note the newest snapshot from before the upgrade (the rollback point):
+### How it works
+
+Every Monday, after the mod PR, `.github/workflows/version.yml` runs
+`scripts/new_version.py` on `dev`. It takes the newest Minecraft release
+newer than `VERSION` and answers with one state:
+
+| State | Means | What appears |
+|---|---|---|
+| `current` | `VERSION` is the newest release | nothing (an open tracking issue is closed) |
+| `waiting` | The release hasn't settled (below) | an issue *Minecraft 26.4: waiting* |
+| `blocked` | Settled, but something isn't ready | the same issue, *…: blocked* |
+| `ready` | Nothing blocks | a PR *feat(minecraft): move to 26.4.1* from `version/update` into `dev`; the issue closes with a link to it |
+
+There is at most one issue (label `minecraft-version`) and one PR. Each run
+rewrites them, so they always show the latest state. Nothing merges by
+itself.
+
+**Settled** means it waits for the hotfix: a release is held until it's
+7 days old, and until no pre-release or release candidate of a hotfix for it
+(26.4.1-rc-4 for 26.4) has come out for 7 days. If 26.4.1 then comes out, it
+becomes the target and gets its own 7 days. Snapshots of the next drop
+(26w50a, 27.1-pre-1) don't hold anything back.
+
+**The checks**, shown as a table in the issue or PR:
+
+| Check | Blocks? | What it looks at |
+|---|---|---|
+| Mojang | waits | the release date and hotfix candidates, as above |
+| Java | yes | the Java version the release needs, against the image's `-javaNN` tag ([A new Java version](#a-new-java-version)) |
+| Mods | yes | `pin_mods.py --game-version <new>`: every active mod needs a build (release, else beta, else alpha), and the Fabric loader a stable version |
+| VanillaTweaks | yes, if a pack is missing | every pack in the share code exists for the new version |
+| MCA Selector | no, ⚠️ only | its newest release and whether its notes mention the version; only pruning uses it |
+
+A beta or alpha fallback is listed under *Notes* and doesn't block. Neither
+do commented-out mods: they're skipped, and the report lists any that have a
+build for the new version, to uncomment if you want them.
+
+The checks run while waiting too, so the issue says early what will still be
+missing.
+
+**The VanillaTweaks share code** is tied to one game version (`fBtCTb` was
+made for 26.3). A new drop (26.4, 27.1) needs a new code with the same packs,
+which only the website makes: the PR's checklist names the packs. A hotfix
+(26.4.1) uses its drop's packs, so its code stays.
+
+### Run it by hand
+
+On GitHub: **Actions → Minecraft version → Run workflow** (branch `main`).
+Both fields are optional:
+
+- **game_version** moves to that release now, skipping the wait but not the
+  checks. Use it to upgrade early, or to pick a release that isn't the newest.
+- **settle_days** sets the wait (default 7).
+
+The result is the same issue or PR, and the run's summary page shows the
+report. To read it without GitHub (it changes nothing without `--write`):
+
+```bash
+python3 scripts/new_version.py
+```
+
+### When the PR appears
+
+Its checklist, in order:
+
+1. If listed: make the new VanillaTweaks share code on vanillatweaks.net with
+   the packs it names, put it in `VANILLATWEAKS_SHARECODE` on `version/update`,
+   commit and push.
+2. Note the newest snapshot, the rollback point:
 
    ```bash
    server backups
    ```
 
-2. Branch from `dev` and set `VERSION` in `compose.yml` (e.g. `"26.4"`).
-3. Dry run, writing nothing:
+3. Check out the branch and boot it on a throwaway world:
 
    ```bash
-   python3 scripts/pin_mods.py
+   git fetch origin version/update && git checkout version/update
    ```
-
-   Mods without a release for 26.4 fall back to the newest beta, then alpha,
-   by themselves; `note: <slug>: now beta (was release; …)` lists them. Decide
-   whether you're happy to run those. An
-   `error: <slug>: no fabric version at all … for 26.4` means that mod hasn't
-   been updated yet. **Comment that line out.** It keeps its old pin, which
-   won't load on the new version.
-4. Write the pins. This also moves the Fabric loader to the newest stable one
-   for the new version:
-
-   ```bash
-   python3 scripts/pin_mods.py --write
-   ```
-
-5. Check what the script doesn't cover:
-   - MCA Selector in `scripts/prune.sh` supports the version (its release
-     notes), or pruning fails. Update the version and SHA-256 together.
-   - The VanillaTweaks share code (`VANILLATWEAKS_SHARECODE`) has packs for it.
-   - The `itzg/minecraft-server` image is recent enough. It downloads any
-     version by `VERSION`, but a version that needs a newer Java needs a newer
-     image (next section).
-6. Boot a throwaway world, then upgrade a read-only copy of the real world:
 
    ```bash
    scripts/smoke-test.sh 'rcon:list'
    ```
 
+4. Convert a read-only copy of the real world, join it with the new client
+   and look around:
+
    ```bash
    server start local
    ```
 
-7. Optionally, run it on the real server type (the commit must be pushed):
-
    ```bash
-   server start staging
+   server stop local
    ```
 
-   ```bash
-   server stop staging
-   ```
+5. Optionally, on the real server type (`server start staging`, then
+   `server stop staging`).
+6. Tell the players the version, and that client mods such as Simple Voice
+   Chat need updating too.
+7. Merge into `dev`, then `dev` into `main`, and start the server. The world
+   converts at the first start; the hourly backups save the new version from
+   then on. The next run finds nothing newer and closes the issue.
 
-8. Merge into `dev`, then `main`, and start the server. The world converts at
-   the first start, and the hourly backups save the new version from then on.
+Collaborators can do step 3 themselves; it needs Docker and no secrets.
+Step 4 needs the SOPS key. They can try the published `world.zip` by hand.
 
-**To go back:** revert the commit on `main`, then `server restore <id>` with
-the snapshot from step 1. Everything played since the upgrade is lost.
+**To go back:** revert the merge on `main`, then `server restore <id>` with
+the snapshot from step 2. Everything played since the upgrade is lost.
 
-Commented-out mods: run `pin_mods.py` again every week or so (the weekly PR
-does it too, but it skips commented lines). When a mod has a version for the
-new game version, uncomment it and run `--write`.
+**The mod PR in the meantime:** `mods.yml` keeps pinning for the old version,
+and both PRs change the same lines. Merge one, and the other is rebuilt from
+`dev` on its next run (or run it by hand). If a newer release comes out while
+the PR is open, the PR stays as it is and the issue tracks the newer one:
+merge the PR, or close it and wait.
+
+### By hand, without the workflow
+
+Set `VERSION` in `compose.yml` on a branch from `dev`, then
+`python3 scripts/pin_mods.py` for a dry run. An
+`error: <slug>: no fabric version at all … for 26.4` means that mod has no
+build yet: comment the line out (it keeps its old pin, which won't load).
+Then `python3 scripts/pin_mods.py --write` pins the rest and the Fabric
+loader. Check the Java version, VanillaTweaks and MCA Selector as above
+(`MCASELECTOR_VERSION` and `MCASELECTOR_SHA256` in `scripts/prune.sh`
+change together), then follow steps 2 to 7.
+
+A mod commented out this way stays out: the weekly runs skip it. Run
+`python3 scripts/pin_mods.py` again every week or so, then uncomment it and
+`--write` once it has a build.
 
 ## A new Java version
 

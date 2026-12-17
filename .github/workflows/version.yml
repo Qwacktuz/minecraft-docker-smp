@@ -1,0 +1,110 @@
+name: Minecraft version
+
+# Weekly, after mods.yml: scripts/new_version.py looks for a Minecraft release
+# newer than VERSION in compose.yml and checks everything it needs.
+#   ready             one PR from version/update into dev: VERSION and every
+#                     mod pin for it. Never merged automatically: the world
+#                     converts at the first start, so you test it locally.
+#   waiting, blocked  no PR; one open issue (label minecraft-version) says
+#                     what it waits for. Updated every run, closed once the
+#                     PR opens or nothing is newer.
+# Run it by hand from the Actions tab; give a version there to skip the wait.
+# See docs/updates.md, "A new Minecraft version".
+#
+# Needs, like mods.yml: Settings → Actions → General → "Allow GitHub Actions
+# to create and approve pull requests". Without it the branch is still pushed
+# and the job summary links to it.
+on:
+  workflow_dispatch:
+    inputs:
+      game_version:
+        description: "A release to move to now, skipping the wait (not the checks). Empty: the newest, once settled."
+        required: false
+        default: ""
+      settle_days:
+        description: "Days a release (or a hotfix candidate for it) must be quiet first"
+        required: false
+        default: "7"
+  schedule:
+    - cron: "47 6 * * 1" # Monday, after mods.yml
+
+permissions:
+  contents: read
+
+concurrency: minecraft-version
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the version/update branch
+      pull-requests: write # open the PR
+      issues: write # the tracking issue
+      actions: write # start validate.yml (pushes by GITHUB_TOKEN don't)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: version/update
+      LABEL: minecraft-version
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+
+      - name: Check for a newer Minecraft release
+        id: check
+        env:
+          GAME_VERSION: ${{ inputs.game_version }}
+          SETTLE_DAYS: ${{ inputs.settle_days || '7' }}
+        run: |
+          args=(--write --report report.md --settle-days "$SETTLE_DAYS")
+          if [ -n "$GAME_VERSION" ]; then args+=(--game-version "$GAME_VERSION"); fi
+          python3 scripts/new_version.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or refresh the PR
+        if: steps.check.outputs.state == 'ready'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -qam "feat(minecraft): move to $VERSION"
+          git push -f origin "$BRANCH"
+          title="feat(minecraft): move to $VERSION"
+          pr_state=$(gh pr view "$BRANCH" --json state -q .state 2>/dev/null || true)
+          if [ "$pr_state" = OPEN ]; then
+            gh pr edit "$BRANCH" --title "$title" --body-file report.md
+          elif ! gh pr create --base dev --head "$BRANCH" --title "$title" --body-file report.md; then
+            echo "Couldn't open the PR (see the note at the top of version.yml)." >> "$GITHUB_STEP_SUMMARY"
+            echo "Branch: ${{ github.server_url }}/${{ github.repository }}/compare/dev...$BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          gh workflow run validate.yml --ref "$BRANCH"
+          url=$(gh pr view "$BRANCH" --json url -q .url 2>/dev/null || true)
+          for number in $(gh issue list --label "$LABEL" --state open --json number -q '.[].number'); do
+            gh issue close "$number" --comment "Ready: ${url:-branch $BRANCH}"
+          done
+
+      - name: Track the wait in an issue
+        if: steps.check.outputs.state == 'waiting' || steps.check.outputs.state == 'blocked'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          STATE: ${{ steps.check.outputs.state }}
+        run: |
+          gh label create "$LABEL" --color 5319e7 --force \
+            --description "Tracks the move to a new Minecraft version (version.yml)"
+          title="Minecraft $VERSION: $STATE"
+          number=$(gh issue list --label "$LABEL" --state open --json number -q '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --title "$title" --body-file report.md
+          else
+            gh issue create --title "$title" --label "$LABEL" --body-file report.md
+          fi
+
+      - name: Close the issue when nothing is newer
+        if: steps.check.outputs.state == 'current'
+        run: |
+          for number in $(gh issue list --label "$LABEL" --state open --json number -q '.[].number'); do
+            gh issue close "$number" --comment "Nothing newer than VERSION in compose.yml any more."
+          done

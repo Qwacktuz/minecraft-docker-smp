@@ -241,7 +241,12 @@ The Dependency Dashboard issue lists everything pending. Not covered:
   `scripts/pin_mods.py --write` every Monday and opens one PR against `dev`
   (never automerged). Run it by hand with `python3 scripts/pin_mods.py`
   (`--write` to apply).
-- The game version (`VERSION` in compose.yml) and the Java line.
+- The game version (`VERSION` in compose.yml): `.github/workflows/version.yml`
+  checks every Monday with `scripts/new_version.py`. Once a newer release has
+  settled (a week with no hotfix in testing) and every mod has a build, it
+  opens one PR against `dev` (never automerged: the world converts); until
+  then one issue says what it waits for.
+- The Java line.
 
 Bump those by hand. Adding a mod, a new Minecraft or Java version step by
 step, and where every version and digest comes from:
