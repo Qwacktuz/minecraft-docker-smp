@@ -16,6 +16,9 @@
   bucket (`server whitelist [add|remove <name>]`). `MC_WHITELIST` is no longer
   read from `secrets/app.enc.env`. A deploy stops if `whitelist.json` is
   missing or bad. Ops stay in `MC_OPS`.
+- `/mc whitelist <name>` lets anyone ask; admins press Approve or Deny.
+  `/mc unwhitelist <name>` is for admins. `/admin` can add and remove too. Changes
+  apply at the next start.
 
 ## Unreleased: a minimal vault (2026-12-17)
 

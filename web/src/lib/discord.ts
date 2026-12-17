@@ -14,6 +14,7 @@ export const MESSAGE_COMPONENT = 3;
 export const PONG = 1;
 export const CHANNEL_MESSAGE = 4;
 export const DEFERRED_CHANNEL_MESSAGE = 5;
+export const DEFERRED_UPDATE_MESSAGE = 6;
 export const UPDATE_MESSAGE = 7;
 
 export const EPHEMERAL = 1 << 6;
@@ -117,7 +118,7 @@ export function message(content: string, { ephemeral = false, components }: { ep
 }
 
 /** Discord's markdown would turn names like _x_ into italics. */
-const plain = (text: string) => text.replace(/([\\*_`~|>])/g, '\\$1');
+export const plain = (text: string) => text.replace(/([\\*_`~|>])/g, '\\$1');
 
 /** The /mc status reply. */
 export function statusText(status: Status, host: string, vps: Vps | null, now: number): string {
@@ -169,3 +170,20 @@ export const stopConfirmation = () =>
 		ephemeral: true,
 		components: [{ type: 1, components: [{ type: 2, style: 4, label: 'Back up and stop', custom_id: STOP_BUTTON }] }]
 	});
+
+/** Whitelist request buttons: "wl:approve:Name" / "wl:deny:Name". The name rides in the id. */
+export const WHITELIST_BUTTON = /^wl:(approve|deny):([A-Za-z0-9_]{1,16})$/;
+export function whitelistRequest(by: string, name: string) {
+	return {
+		content: `📝 <@${by}> asks to whitelist **${plain(name)}**. An admin can approve it.`,
+		components: [
+			{
+				type: 1,
+				components: [
+					{ type: 2, style: 3, label: 'Approve', custom_id: `wl:approve:${name}` },
+					{ type: 2, style: 4, label: 'Deny', custom_id: `wl:deny:${name}` }
+				]
+			}
+		]
+	};
+}

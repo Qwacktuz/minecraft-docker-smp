@@ -62,7 +62,8 @@ test('subcommand reads the subcommand and its options', () => {
 
 test("the registered board choices are the leaderboard's boards", () => {
 	const top = commands[0].options.find((o) => o.name === 'top')!;
-	const choices = top.options![0].choices!.map((c) => [c.value, c.name]);
+	const board = top.options![0] as { choices: { name: string; value: string }[] };
+	const choices = board.choices.map((c) => [c.value, c.name]);
 	expect(choices).toEqual(BOARDS.map((b) => [b.stat, b.title]));
 });
 

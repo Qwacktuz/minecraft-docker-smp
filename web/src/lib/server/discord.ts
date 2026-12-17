@@ -9,28 +9,34 @@ import {
 	APPLICATION_COMMAND,
 	CHANNEL_MESSAGE,
 	DEFERRED_CHANNEL_MESSAGE,
+	DEFERRED_UPDATE_MESSAGE,
 	EPHEMERAL,
 	MESSAGE_COMPONENT,
 	PING,
 	PONG,
 	STOP_BUTTON,
 	UPDATE_MESSAGE,
+	WHITELIST_BUTTON,
 	backupsText,
 	boardText,
 	canStart,
 	isAdmin,
 	message,
+	plain,
 	statusText,
 	stopConfirmation,
 	subcommand,
+	whitelistRequest,
 	type Interaction,
 	type Roles
 } from '../discord';
 import { current } from '../vps';
+import { add, has, isName, remove } from '../whitelist';
 import { getBackups } from './backups';
 import type { Env } from './env';
 import { getLeaderboard, getVps } from './published';
 import { getStatusAndAddress } from './status';
+import { changeWhitelist, getWhitelist, minecraftName } from './whitelist';
 
 type Later = (work: Promise<unknown>) => void;
 
@@ -99,6 +105,38 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 		case 'start':
 			if (!canStart(member, roles(env))) return refuse('Only the starter role and admins can start the server.');
 			return deferred(interaction, later, () => startRun(env, interaction, 'start', '@original'));
+		case 'whitelist': {
+			const name = sub.options.name ?? '';
+			if (!isName(name)) return refuse(`“${name}” isn't a Minecraft name.`);
+			const by = member!.user.id;
+			later(
+				(async () => {
+					const { application_id, token } = interaction;
+					let reply: { content: string; components?: unknown[] };
+					try {
+						const real = await minecraftName(name);
+						const names = await getWhitelist(env);
+						if (!real) reply = { content: `No Minecraft player is called **${plain(name)}**.` };
+						else if (names && has(names, real)) reply = { content: `**${plain(real)}** is already whitelisted.` };
+						else reply = whitelistRequest(by, real);
+					} catch (e) {
+						reply = { content: `⚠️ Couldn't check that name: ${(e as Error).message}` };
+					}
+					await editInteraction(application_id, token, '@original', reply);
+				})().catch((e) => console.error(JSON.stringify({ event: 'discord-whitelist-failed', error: (e as Error).message })))
+			);
+			return { type: DEFERRED_CHANNEL_MESSAGE, data: {} };
+		}
+		case 'unwhitelist': {
+			if (!isAdmin(member, roles(env))) return refuse('Only admins can take someone off the whitelist.');
+			const name = sub.options.name ?? '';
+			if (!isName(name)) return refuse(`“${name}” isn't a Minecraft name.`);
+			return deferred(interaction, later, async () => {
+				await changeWhitelist(env, (names) => remove(names, name));
+				console.log(JSON.stringify({ event: 'unwhitelist', name, discord_user: member!.user.username }));
+				return `🚫 **${plain(name)}** is off the whitelist (by <@${member!.user.id}>). It applies at the next start.`;
+			});
+		}
 		case 'stop':
 			if (!isAdmin(member, roles(env))) return refuse('Only admins can stop the server. It also stops itself when nobody plays.');
 			return { type: CHANNEL_MESSAGE, data: stopConfirmation() };
@@ -127,6 +165,33 @@ function stopConfirmed(env: Env, interaction: Interaction, later: Later) {
 	return { type: UPDATE_MESSAGE, data: { content: 'Stop confirmed.', components: [] } };
 }
 
+/** Approve or Deny under a whitelist request: admins only. */
+function whitelistDecision(env: Env, interaction: Interaction, later: Later, decision: string, name: string) {
+	if (!isAdmin(interaction.member, roles(env))) return refuse('Only admins can approve or deny whitelist requests.');
+	const admin = interaction.member!.user;
+	if (decision === 'deny')
+		return { type: UPDATE_MESSAGE, data: { content: `❌ The request for **${plain(name)}** was denied by <@${admin.id}>.`, components: [] } };
+	later(
+		(async () => {
+			const { application_id, token } = interaction;
+			try {
+				await changeWhitelist(env, (names) => add(names, name));
+				console.log(JSON.stringify({ event: 'whitelist', name, discord_user: admin.username }));
+				await editInteraction(application_id, token, '@original', {
+					content: `✅ **${plain(name)}** is whitelisted (approved by <@${admin.id}>). It applies at the next start.`,
+					components: []
+				});
+			} catch (e) {
+				// The buttons stay, so it can be pressed again.
+				await editInteraction(application_id, token, '@original', {
+					content: `⚠️ Couldn't whitelist **${plain(name)}**: ${(e as Error).message}`
+				});
+			}
+		})().catch((e) => console.error(JSON.stringify({ event: 'discord-approve-failed', error: (e as Error).message })))
+	);
+	return { type: DEFERRED_UPDATE_MESSAGE };
+}
+
 /** The reply to one signed interaction (routes/discord/+server.ts checked the signature). */
 export function handle(env: Env, interaction: Interaction, later: Later) {
 	if (interaction.type === PING) return { type: PONG };
@@ -134,5 +199,7 @@ export function handle(env: Env, interaction: Interaction, later: Later) {
 	if (!interaction.member || interaction.guild_id !== env.DISCORD_GUILD_ID) return refuse('This bot only works in the SMP\'s Discord server.');
 	if (interaction.type === APPLICATION_COMMAND && interaction.data?.name === 'mc') return command(env, interaction, later);
 	if (interaction.type === MESSAGE_COMPONENT && interaction.data?.custom_id === STOP_BUTTON) return stopConfirmed(env, interaction, later);
+	const button = interaction.type === MESSAGE_COMPONENT ? WHITELIST_BUTTON.exec(interaction.data?.custom_id ?? '') : null;
+	if (button) return whitelistDecision(env, interaction, later, button[1], button[2]);
 	return refuse('Unknown command.');
 }

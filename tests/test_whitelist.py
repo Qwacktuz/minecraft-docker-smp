@@ -37,6 +37,11 @@ class WhitelistTest(unittest.TestCase):
         with self.assertRaises(whitelist.Invalid):
             whitelist.main(["remove", "Notch"], '["Alex", "Steve"]')
 
+    def test_the_web_app_checks_names_the_same_way(self):
+        # web/src/lib/whitelist.ts edits the same file from the Worker.
+        source = (ROOT / "web/src/lib/whitelist.ts").read_text()
+        self.assertIn(f"const NAME = /{whitelist.NAME.pattern}/;", source)
+
     def test_command_line_exit_codes(self):
         script = str(ROOT / "scripts/whitelist.py")
         ok = subprocess.run([sys.executable, script, "csv"], input='["Alex"]', capture_output=True, text=True)

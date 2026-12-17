@@ -11,6 +11,8 @@ numbers as smp.cactuz.dev.
 | `/mc start` | starter role, admins | Starts the VPS. The reply follows the run step by step until the server is up |
 | `/mc stop` | admins | Asks for confirmation, then backs up and stops it. The reply follows the run |
 | `/mc backups` | starter role, admins | The newest 5 backups, visible only to whoever asked |
+| `/mc whitelist <name>` | everyone | Asks to whitelist a player: posts the request with **Approve** / **Deny** buttons that only admins can use |
+| `/mc unwhitelist <name>` | admins | Takes a player off the whitelist |
 
 **Admins** are members with Discord's Administrator permission, or with the
 role in `DISCORD_ADMIN_ROLE_ID`. The **starter role** is `DISCORD_STARTER_ROLE_ID`.
@@ -106,7 +108,13 @@ To turn the bot off, clear the **Interactions Endpoint URL**. Alternatively, set
 The whitelist is `whitelist.json` in the private web bucket (`WEB_BUCKET`,
 `mc-smp-web`), a JSON list of names such as `["Alex", "Steve"]`.
 
-- **Who edits it:** `server whitelist add|remove <name>` on the laptop.
+- **Who edits it:**
+  - the Discord bot: an admin approves a `/mc whitelist` request, or runs `/mc unwhitelist`;
+  - `/admin`: add, or click a name to remove it;
+  - `server whitelist add|remove <name>` on the laptop.
+
+  The Worker saves with a conditional write, so two edits at once can't lose
+  one. It never creates the file from nothing.
 - **How it reaches the game:** at every start or redeploy, `scripts/deploy.sh`
   hands it to the game as `MC_WHITELIST`. compose.yml's `SYNCHRONIZE` makes the
   game's whitelist match it.
@@ -115,6 +123,11 @@ The whitelist is `whitelist.json` in the private web bucket (`WEB_BUCKET`,
 It isn't in git: the repository is public, and the list doesn't need encrypting
 (the names already show on the status page and the leaderboard). The Worker
 never sees `app.enc.env`.
+
+**Requests.** `/mc whitelist <name>` checks the name with playerdb.co (a
+public lookup of Mojang's names) and uses Mojang's spelling. The request is
+the message itself: the name rides in its buttons, so nothing is stored until
+an admin presses **Approve**.
 
 **Safety.** If `whitelist.json` is missing, can't be read, isn't a list of valid
 Minecraft names, or is empty, the deploy stops before touching the game.
