@@ -1,5 +1,8 @@
 # Discord notifications
 
+These are one-way posts. For the `/mc` slash command (status, start, stop),
+see [discord-bot.md](discord-bot.md).
+
 With a Discord webhook set, the server posts to a channel:
 
 | When | Message | Sent by |

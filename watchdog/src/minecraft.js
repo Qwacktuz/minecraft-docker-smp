@@ -83,9 +83,9 @@ export async function runsInFlight(env) {
   return (await recentRuns(env)).filter((run) => run.status !== "completed").length;
 }
 
-/** Starts the Server workflow on main with action=start|stop. */
+/** Starts the Server workflow on main with action=start|stop|whitelist. */
 export async function dispatch(env, action) {
-  if (action !== "start" && action !== "stop") throw new Error(`unknown action: ${action}`);
+  if (!["start", "stop", "whitelist"].includes(action)) throw new Error(`unknown action: ${action}`);
   const response = await github(env, `/actions/workflows/${env.WORKFLOW}/dispatches`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -106,4 +106,29 @@ export async function notify(env, content) {
     body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
   });
   if (!response.ok) throw new Error(`Discord webhook failed: ${response.status}`);
+}
+
+// Discord interaction webhooks: the bot's replies (web/src/routes/discord/).
+// The interaction's token is the credential, valid for 15 minutes; no bot token.
+const DISCORD_API = "https://discord.com/api/v10";
+
+async function interactionRequest(method, path, body) {
+  const response = await fetch(`${DISCORD_API}${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...body }),
+  });
+  if (!response.ok) throw new Error(`Discord ${method} failed: ${response.status} ${await response.text()}`);
+  return response;
+}
+
+/** Edits a reply: "@original", or a follow-up's message id. Mentions are off. */
+export async function editInteraction(applicationId, token, message, body) {
+  await interactionRequest("PATCH", `/webhooks/${applicationId}/${token}/messages/${message}`, body);
+}
+
+/** Posts a follow-up message and returns its id (for editInteraction). */
+export async function followUp(applicationId, token, body) {
+  const response = await interactionRequest("POST", `/webhooks/${applicationId}/${token}?wait=true`, body);
+  return (await response.json()).id;
 }

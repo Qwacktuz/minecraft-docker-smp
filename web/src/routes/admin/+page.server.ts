@@ -6,19 +6,22 @@ import { getRuns } from '#lib/server/runs.ts';
 import { getPlayers, getStorage, getVps } from '#lib/server/published.ts';
 import { getStatusAndAddress } from '#lib/server/status.ts';
 import { getUsage } from '#lib/server/usage.ts';
+import { applyNow, changeWhitelist, getWhitelist } from '#lib/server/whitelist.ts';
+import { add, isName, remove } from '#lib/whitelist.ts';
 import { summarize } from '#lib/storage.ts';
 import { current } from '#lib/vps.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
-	const [{ status, address }, runs, backups, vps, players, usage, storage] = await Promise.all([
+	const [{ status, address }, runs, backups, vps, players, usage, storage, whitelist] = await Promise.all([
 		getStatusAndAddress(env),
 		getRuns(env).catch((e: Error) => e.message),
 		getBackups(env).catch(() => null),
 		getVps(env).catch(() => null),
 		getPlayers(env).catch(() => null),
 		getUsage(env).catch(() => null),
-		getStorage(env).catch(() => null)
+		getStorage(env).catch(() => null),
+		getWhitelist(env).catch(() => null)
 	]);
 	return {
 		admin: locals.admin,
@@ -29,6 +32,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		players,
 		usage,
 		storage: summarize(storage),
+		whitelist,
 		host: env.HOST
 	};
 };
@@ -47,7 +51,23 @@ async function run(action: 'start' | 'stop', admin?: string) {
 	return { message: `Requested a ${action}. It shows up below in a few seconds.` };
 }
 
+// whitelist.json in the web bucket (docs/discord-bot.md#the-whitelist), like
+// `server whitelist add|remove` and the Discord bot. It applies at the next start.
+async function editWhitelist(request: Request, action: 'add' | 'remove', admin?: string) {
+	const name = String((await request.formData()).get('name') ?? '').trim();
+	if (!isName(name)) return fail(400, { whitelist: `“${name}” isn't a Minecraft name.`, failed: true });
+	try {
+		await changeWhitelist(env, (names) => (action === 'add' ? add(names, name) : remove(names, name)));
+	} catch (e) {
+		return fail(400, { whitelist: (e as Error).message, failed: true });
+	}
+	console.log(JSON.stringify({ event: action === 'add' ? 'whitelist' : 'unwhitelist', name, admin }));
+	return { whitelist: `${action === 'add' ? 'Added' : 'Removed'} ${name}. ${await applyNow(env)}` };
+}
+
 export const actions: Actions = {
 	start: ({ locals }) => run('start', locals.admin),
-	stop: ({ locals }) => run('stop', locals.admin)
+	stop: ({ locals }) => run('stop', locals.admin),
+	whitelistAdd: ({ request, locals }) => editWhitelist(request, 'add', locals.admin),
+	whitelistRemove: ({ request, locals }) => editWhitelist(request, 'remove', locals.admin)
 };

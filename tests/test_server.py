@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -157,6 +158,16 @@ elif name == "rclone":
         if args[-1].endswith(os.environ.get("SIZE_FAIL", "-")):
             sys.exit(1)
         print(json.dumps({"count": 3, "bytes": 1000 + len(args[-1])}))
+    # whitelist.json in the web bucket, as a file beside the log (WHITELIST_JSON: what it starts with).
+    store = Path(os.environ["MOCK_LOG"] + ".whitelist")
+    if not store.exists() and os.environ.get("WHITELIST_JSON"):
+        store.write_text(os.environ["WHITELIST_JSON"])
+    if args[:1] == ["lsf"] and store.exists():
+        print("whitelist.json")
+    if args[:1] == ["cat"]:
+        print(store.read_text())
+    if args[:1] == ["rcat"]:
+        store.write_text(stdin)
     if args[:1] == ["copyto"] and args[2].endswith("/storage.json"):
         Path(os.environ["MOCK_LOG"] + ".storage").write_text(Path(args[1]).read_text())
         # The VPS key is scoped to its buckets: rclone must not try CreateBucket first.
@@ -198,7 +209,7 @@ class ServerTests(unittest.TestCase):
             f"PRUNE_KEEP_SNAPSHOTS={flags.pop('PRUNE_KEEP', '2')}\n")
         shutil.copy(SERVER, root / "bin/server")
         shutil.copy(SERVER.parents[1] / "compose.yml", root / "compose.yml")
-        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh", "storage.py"):
+        for script in ("lib.sh", "snapshots.py", "regions.py", "test-backup.sh", "storage.py", "whitelist.py"):
             shutil.copy(SERVER.parents[1] / "scripts" / script, root / "scripts" / script)
         # Stand-in deploy script: records the settings bin/server hands it.
         (root / "scripts/deploy.sh").write_text(
@@ -207,6 +218,11 @@ class ServerTests(unittest.TestCase):
             '\\"backups\\": \\"${BACKUPS:-}\\"}" >> "$MOCK_LOG"\n'
             '[ "${DEPLOY_FAIL:-}" = 1 ] && exit 1\n'
             'mkdir -p data/minecraft/world && touch data/minecraft/world/level.dat\n')
+        web_toml = flags.pop("WEB_TOML", None)  # web/wrangler.toml, for the Discord bot's setup
+        if web_toml is not None:
+            (root / "web/src/lib").mkdir(parents=True)
+            (root / "web/wrangler.toml").write_text(web_toml)
+            shutil.copy(SERVER.parents[1] / "web/src/lib/discord-commands.json", root / "web/src/lib")
         mocks = root / "mocks"
         mocks.mkdir()
         for name in ("tofu", "docker", "ssh", "git", "tailscale", "sops", "sleep", "curl", "rclone", "restic"):
@@ -223,7 +239,7 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT", "DISCORD_BOT_TOKEN"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
@@ -659,6 +675,72 @@ class ServerTests(unittest.TestCase):
         for post in posts:
             self.assertNotIn("webhook-token", " ".join(post["argv"]))  # only in curl's config file
         return [json.loads(p["stdin"])["content"] for p in posts]
+
+    def whitelist(self):
+        return json.loads(Path(f"{self.log}.whitelist").read_text())
+
+    def test_whitelist_edits_whitelist_json_under_the_app_secrets(self):
+        result, calls = self.run_server("whitelist", "add", "Notch", WEB_BUCKET="web", WHITELIST_JSON='["Alex"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [rcat] = [c for c in calls if c["argv"][:2] == ["rclone", "rcat"]]
+        self.assertEqual(rcat["argv"][2], "backups:web/whitelist.json")
+        self.assertEqual([Path(c["argv"][2]).name for c in calls if c["argv"][0] == "sops"], ["app.enc.env"])
+        self.assertEqual(set(Path(f"{self.log}.rclone-config").read_text().split()), {"/dev/null"})
+
+    def test_whitelist_add_remove_and_list(self):
+        result, _ = self.run_server("whitelist", "add", "Notch", WEB_BUCKET="web", WHITELIST_JSON='["Alex"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.whitelist(), ["Alex", "Notch"])
+        result, _ = self.run_server("whitelist", "remove", "alex", WEB_BUCKET="web", WHITELIST_JSON='["Alex", "Notch"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.whitelist(), ["Notch"])
+        result, _ = self.run_server("whitelist", WEB_BUCKET="web", WHITELIST_JSON='["b", "A"]')
+        self.assertEqual((result.returncode, result.stdout), (0, "A\nb\n"))
+
+    def test_whitelist_refuses_bad_edits_and_writes_nothing(self):
+        for argv, flags in ((("add", "no spaces"), {"WHITELIST_JSON": '["Alex"]'}),
+                            (("remove", "Alex"), {"WHITELIST_JSON": '["Alex"]'}),  # never empty
+                            (("add", "Notch"), {}),  # no whitelist.json
+                            (("seed",), {"WHITELIST_JSON": '["Alex"]'}),  # gone with MC_WHITELIST
+                            (("add",), {"WHITELIST_JSON": '["Alex"]'})):
+            with self.subTest(argv=argv):
+                result, calls = self.run_server("whitelist", *argv, WEB_BUCKET="web", **flags)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse([c for c in calls if c["argv"][:2] == ["rclone", "rcat"]])
+
+    def test_whitelist_apply_runs_the_apply_script_on_the_vps(self):
+        result, calls = self.run_server("whitelist", "apply", VPS="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [ssh] = [c for c in calls if c["argv"][0] == "ssh" and "whitelist-apply.sh" in " ".join(c["argv"])]
+        self.assertIn("cd ~/app && bash scripts/whitelist-apply.sh", " ".join(ssh["argv"]))
+
+    def test_whitelist_apply_without_a_vps_does_nothing(self):
+        result, calls = self.run_server("whitelist", "apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("applies at the next start", result.stdout)
+        self.assertFalse([c for c in calls if c["argv"][0] == "ssh"])
+
+    DISCORD_IDS = 'DISCORD_APP_ID = "123"            # comment\nDISCORD_GUILD_ID = "456"\n'
+
+    def test_discord_commands_are_registered_in_the_guild_with_the_token_kept_out_of_argv(self):
+        result, calls = self.run_server("_discord-register", WEB_TOML=self.DISCORD_IDS,
+                                        DISCORD_BOT_TOKEN="bot.token-secret")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [put] = [c for c in calls if c["argv"][0] == "curl"]
+        argv = " ".join(put["argv"])
+        self.assertIn("https://discord.com/api/v10/applications/123/guilds/456/commands", argv)
+        self.assertIn("-X PUT", argv)
+        self.assertIn("discord-commands.json", argv)
+        self.assertNotIn("bot.token-secret", argv)  # only in curl's config file
+
+    def test_discord_commands_need_the_ids_and_are_skipped_without_a_token(self):
+        result, calls = self.run_server("_discord-register", WEB_TOML='DISCORD_APP_ID = ""\nDISCORD_GUILD_ID = ""\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c for c in calls if c["argv"][0] == "curl"], [])
+        result, _ = self.run_server("_discord-register", WEB_TOML='DISCORD_APP_ID = ""\nDISCORD_GUILD_ID = ""\n',
+                                    DISCORD_BOT_TOKEN="t")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DISCORD_APP_ID", result.stderr)
 
     def test_start_vps_posts_to_discord(self):
         result, calls = self.run_server("start", "vps", DISCORD="1")
@@ -1130,10 +1212,10 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(self.find(calls, "apply"))
 
     def test_restores_stay_off_github(self):
-        # The workflow offers only start and stop, and runs nothing else.
+        # The workflow offers only start, stop and the whitelist apply, and runs nothing else.
         workflow = (SERVER.parents[1] / ".github/workflows/server.yml").read_text()
-        self.assertIn("options: [start, stop]", workflow)
-        self.assertIn("set -- start vps; else set -- stop;", workflow)
+        self.assertIn("options: [start, stop, whitelist]", workflow)
+        self.assertEqual(re.findall(r"set -- ([a-z ]+) ;;", workflow), ["start vps", "stop", "whitelist apply"])
         for command in ("rollback", "drill", "restore <", "set -- restore", "backups"):
             self.assertNotIn(command, workflow)
 

@@ -91,7 +91,9 @@ cost, the backups and the whitelist. It runs the same GitHub workflow as the
 button above. Setup and local development: [docs/web.md](docs/web.md).
 
 **Discord:** starts, stops, failures and auto-stops can post to a channel
-through a webhook: [docs/notifications.md](docs/notifications.md).
+through a webhook: [docs/notifications.md](docs/notifications.md). A `/mc`
+slash command lets everyone check the status and leaderboard, a starter role
+start the server, and admins stop it: [docs/discord-bot.md](docs/discord-bot.md).
 
 **A web map.** BlueMap renders the world while the VPS runs, and every VPS
 `stop` publishes it as static files to **https://world.cactuz.dev/map/**, so the

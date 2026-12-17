@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased: a Discord bot (2026-12-17)
+
+- `/mc status`, `/mc top [board]`, `/mc start`, `/mc stop` and `/mc backups` in
+  the SMP's Discord server, served by the web Worker at `smp.cactuz.dev/discord`
+  (Discord's signed interactions; no always-on bot). Everyone may check;
+  a starter role may start; only admins may stop, after a confirmation.
+- The reply to a start or stop follows the GitHub run step by step. A new
+  Durable Object in the watchdog Worker (`RunProgress`) does the following,
+  because a Worker can't keep working long after it answers.
+  Deploy order: `server watchdog`, then `server web`.
+- `server web` registers the command when `DISCORD_BOT_TOKEN` is in
+  `secrets/infra.enc.env`. Setup: [docs/discord-bot.md](docs/discord-bot.md).
+- **The whitelist moved out of the secrets** into `whitelist.json` in the web
+  bucket (`server whitelist [add|remove <name>]`). `MC_WHITELIST` is no longer
+  read from `secrets/app.enc.env`. A deploy stops if `whitelist.json` is
+  missing or bad. Ops stay in `MC_OPS`.
+- `/mc whitelist <name>` lets anyone ask; admins press Approve or Deny.
+  `/mc unwhitelist <name>` is for admins. `/admin` can add and remove too.
+- While the server runs, those changes reach the game within about a minute,
+  without a restart: a new `whitelist` action in the Server workflow runs
+  `scripts/whitelist-apply.sh` (RCON `whitelist add/remove`). On the laptop:
+  `server whitelist apply`.
+
 ## Unreleased: Minecraft versions come as a PR (2026-12-17)
 
 - `.github/workflows/version.yml` runs `scripts/new_version.py` every Monday

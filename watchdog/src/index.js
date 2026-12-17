@@ -6,13 +6,17 @@
 // action=stop, which backs up, verifies and deletes the VPS (bin/server stop).
 //
 // It also counts the VPS's uptime per month (usage:YYYY-MM in KV, for the web
-// app's cost estimate), and posts auto-stops to Discord.
+// app's cost estimate), and posts auto-stops to Discord. It also hosts RunProgress
+// (progress-do.js), which keeps the Discord bot's start/stop replies up to date.
 //
 // Secrets: GITHUB_TOKEN, a fine-grained token that can only run workflows in
 // this repository, and optionally DISCORD_WEBHOOK_URL. GET / shows the current
 // state (no secrets).
 import { addUsage, decide, shouldDispatch, usageKey, vpsType } from "./logic.js";
 import { dispatch, notify, playersOnline, runsInFlight, vpsAddress } from "./minecraft.js";
+
+// The Discord bot's run-progress timer, bound by the web app (web/wrangler.toml).
+export { RunProgress } from "./progress-do.js";
 
 // How often the cron trigger runs (wrangler.toml): each check that sees a VPS
 // counts this many minutes of uptime.

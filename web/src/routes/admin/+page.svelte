@@ -286,10 +286,38 @@
 				</tbody>
 			</table>
 		</div>
-		<p class="muted" style="font-size:0.85rem;margin-bottom:0">
-			The list comes from <code>MC_WHITELIST</code> in <code>secrets/app.enc.env</code>: every start
-			replaces the server's whitelist with it, so <code>/whitelist add</code> in game only lasts until
-			the next start.
-		</p>
+	{/if}
+	<h3>whitelist.json</h3>
+	<p class="muted" style="font-size:0.85rem">
+		The list the next start uses (above: what the server had at its last start or stop). Every start
+		replaces the server's whitelist with it, so <code>/whitelist add</code> in game only lasts until
+		the next start. Also edited by <code>server whitelist</code> and the Discord bot's <code>/mc whitelist</code>.
+	</p>
+	{#if data.whitelist}
+		<form method="POST" action="?/whitelistRemove" use:enhance class="names">
+			{#each data.whitelist as name (name)}
+				<button
+					class="name"
+					name="name"
+					value={name}
+					title="Remove {name}"
+					onclick={(e) => confirm(`Take ${name} off the whitelist?`) || e.preventDefault()}>{name} ✕</button
+				>
+			{/each}
+		</form>
+		<form method="POST" action="?/whitelistAdd" use:enhance class="names">
+			<input name="name" placeholder="Minecraft name" maxlength="16" pattern="[A-Za-z0-9_]+" required />
+			<button class="primary">Add</button>
+		</form>
+	{:else}
+		<p class="notice error">No readable whitelist.json in the web bucket: starts fail until there is one.</p>
+	{/if}
+	{#if form && 'whitelist' in form}
+		<p class="notice" class:error={'failed' in form}>{form.whitelist}</p>
 	{/if}
 </section>
+
+<style>
+	.names { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+	.name { font-size: 0.85rem; }
+</style>

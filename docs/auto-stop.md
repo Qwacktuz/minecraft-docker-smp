@@ -7,7 +7,8 @@ idle auto-stop.
 ## Start or stop (anyone with write access)
 
 1. Go to **Actions** → **Server** → **Run workflow**.
-2. Pick branch `main` and choose `start` or `stop`.
+2. Pick branch `main` and choose `start` or `stop`. (`whitelist` puts
+   `whitelist.json` into the running game; the Discord bot and `/admin` use it.)
 3. A start takes about 10 minutes. Then connect to `mc.cactuz.dev`.
 
 It does exactly what `server start vps` and `server stop` do on the laptop: the

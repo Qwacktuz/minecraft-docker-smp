@@ -138,6 +138,8 @@ Files:
 - `web/src/routes/admin/`: the admin page, its start/stop form actions, and
   `api/runs/` (polled every 5 s while a run is going).
 - `web/src/hooks.server.ts`, `web/src/lib/server/access.ts`: the Access check.
+- `web/src/routes/discord/`, `web/src/lib/discord.ts`, `web/src/lib/server/discord.ts`:
+  the Discord bot's endpoint, outside Access ([discord-bot.md](discord-bot.md)).
 - `web/src/lib/status.ts`, `runs.ts`: what the pages show (pure, tested).
 - `web/src/lib/server/`: KV, R2 and GitHub reads.
 

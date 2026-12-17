@@ -24,6 +24,10 @@
 #   bin/server tofu <args>   run OpenTofu by hand with the infra secrets
 #   bin/server watchdog      deploy the idle auto-stop Worker (watchdog/, Cloudflare)
 #   bin/server web           deploy the web app (web/, Cloudflare): status page + admin
+#                            + the Discord bot (docs/discord-bot.md)
+#   bin/server whitelist [list|add <name>|remove <name>|apply]
+#                            the whitelist (whitelist.json in WEB_BUCKET); apply
+#                            puts it into the running game now, without a restart
 #
 # Backups (read-only; they work from the laptop with no VPS):
 #   bin/server backups [--vault]        list the snapshots with their dates and tags
@@ -228,6 +232,19 @@ verified_backup() {
 #      repacks no data. A refused delete only warns; it goes at a later prune.
 # A wiped backup bucket has no snapshot to copy, so the copy fails and nothing
 # in the vault is forgotten.
+# The rclone remote "backups:" for the native rclone, with the backup bucket's
+# keys (they also reach PUBLIC_WORLD_BUCKET and WEB_BUCKET). Everything is
+# configured by environment; /dev/null keeps rclone from looking for (and
+# noticing the absence of) ~/.config/rclone/rclone.conf. Under `secrets app`.
+# shellcheck disable=SC2154,SC2031 # R2_* come from sops exec-env
+backups_remote() {
+  export RCLONE_CONFIG=/dev/null
+  export RCLONE_CONFIG_BACKUPS_TYPE=s3 RCLONE_CONFIG_BACKUPS_PROVIDER=Cloudflare \
+    RCLONE_CONFIG_BACKUPS_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_BACKUPS_NO_CHECK_BUCKET=true \
+    RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+    RCLONE_CONFIG_BACKUPS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+}
+
 VAULT_LOCK_DAYS=${VAULT_LOCK_DAYS:-30}
 VAULT_KEEP=${VAULT_KEEP:-1}
 # R2_* and VAULT_* come from `secrets all` (SC2031: lib.sh restic() reads ./.env in a subshell).
@@ -236,13 +253,7 @@ vault_sync() {
   need rclone restic
   [[ "$VAULT_LOCK_DAYS" =~ ^[0-9]+$ && "$VAULT_KEEP" =~ ^[1-9][0-9]*$ ]] ||
     die "VAULT_LOCK_DAYS must be a number and VAULT_KEEP at least 1"
-  # Everything is configured by environment; /dev/null keeps rclone from
-  # looking for (and noticing the absence of) ~/.config/rclone/rclone.conf.
-  export RCLONE_CONFIG=/dev/null
-  export RCLONE_CONFIG_BACKUPS_TYPE=s3 RCLONE_CONFIG_BACKUPS_PROVIDER=Cloudflare \
-    RCLONE_CONFIG_BACKUPS_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_BACKUPS_NO_CHECK_BUCKET=true \
-    RCLONE_CONFIG_BACKUPS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
-    RCLONE_CONFIG_BACKUPS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+  backups_remote
   export RCLONE_CONFIG_VAULT_TYPE=s3 RCLONE_CONFIG_VAULT_PROVIDER=Cloudflare \
     RCLONE_CONFIG_VAULT_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_VAULT_NO_CHECK_BUCKET=true \
     RCLONE_CONFIG_VAULT_ACCESS_KEY_ID="$VAULT_ACCESS_KEY_ID" \
@@ -647,6 +658,29 @@ web_deploy() {
   wrangler r2 bucket info mc-smp-web >/dev/null 2>&1 || wrangler r2 bucket create mc-smp-web
   wrangler deploy
   printf '%s' "$WEB_GITHUB_TOKEN" | wrangler secret put GITHUB_TOKEN
+  discord_register
+}
+
+# Registers the Discord bot's /mc command (web/src/lib/discord-commands.json) in
+# the SMP's guild, when DISCORD_BOT_TOKEN is in secrets/infra.enc.env and
+# web/wrangler.toml has DISCORD_APP_ID and DISCORD_GUILD_ID. Guild commands
+# update at once; a PUT replaces the whole set. The token goes to curl in a
+# config file, never in its arguments. docs/discord-bot.md.
+# shellcheck disable=SC2154 # DISCORD_BOT_TOKEN comes from sops exec-env
+discord_register() {
+  [[ -n "${DISCORD_BOT_TOKEN:-}" ]] || return 0
+  local app guild
+  app=$(sed -nE 's/^DISCORD_APP_ID = "([0-9]*)".*/\1/p' "$ROOT/web/wrangler.toml")
+  guild=$(sed -nE 's/^DISCORD_GUILD_ID = "([0-9]*)".*/\1/p' "$ROOT/web/wrangler.toml")
+  [[ -n "$app" && -n "$guild" ]] ||
+    die "set DISCORD_APP_ID and DISCORD_GUILD_ID in web/wrangler.toml first (docs/discord-bot.md)"
+  [[ "$DISCORD_BOT_TOKEN" =~ ^[A-Za-z0-9._-]+$ ]] || die "DISCORD_BOT_TOKEN does not look like a bot token"
+  say "Registering the Discord bot's /mc command..."
+  curl -fsS -m 20 -X PUT -H 'content-type: application/json' \
+    --data-binary @"$ROOT/web/src/lib/discord-commands.json" \
+    -K <(printf 'header = "authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
+    "https://discord.com/api/v10/applications/$app/guilds/$guild/commands" >/dev/null ||
+    die "registering the Discord commands failed"
 }
 
 # --- Staging (docs/performance.md) ---------------------------------------------
@@ -819,6 +853,51 @@ phase_lines() {
   local name seconds
   while read -r name seconds; do phase_done "$name" "${seconds%s}" >/dev/null; done < <(
     sed -nE 's/^--- ([a-z0-9-]+) ([0-9]+)s$/\1 \2/p')
+}
+
+# --- The whitelist -------------------------------------------------------------
+
+# whitelist.json in WEB_BUCKET is the whitelist: the Discord bot and /admin edit
+# it too, and scripts/deploy.sh hands it to the game at every start. Ops stay in
+# MC_OPS. docs/discord-bot.md#the-whitelist.
+whitelist_args() {
+  case "${1:-list}" in
+    apply) [[ $# -eq 1 ]] || usage 1 >&2; whitelist_apply; return ;;
+    list) [[ $# -le 1 ]] || usage 1 >&2 ;;
+    add | remove) [[ $# -eq 2 ]] || die "usage: server whitelist ${1} <name>" ;;
+    *) usage 1 >&2 ;;
+  esac
+  secrets app _whitelist "${@:-list}"
+}
+
+# Runs under `secrets app`, with the native rclone.
+# shellcheck disable=SC2154 # WEB_BUCKET comes from sops exec-env
+whitelist_edit() {
+  need rclone python3
+  [[ -n "${WEB_BUCKET:-}" ]] || die "WEB_BUCKET is not set in secrets/app.enc.env (docs/web.md)"
+  backups_remote
+  local file="backups:$WEB_BUCKET/whitelist.json" script="$ROOT/scripts/whitelist.py" names
+  names=$(rclone cat "$file" | python3 "$script" csv) || die "could not read whitelist.json from $WEB_BUCKET"
+  case $1 in
+    list) tr ',' '\n' <<< "$names" ;;
+    add | remove)
+      names=$(rclone cat "$file" | python3 "$script" "$1" "$2") || die "could not $1 $2"
+      printf '%s\n' "$names" | rclone rcat "$file" || die "could not write whitelist.json"
+      say "Saved. It applies at the next start, or now with 'server whitelist apply'." ;;
+  esac
+}
+
+# Puts whitelist.json into the running game over RCON (scripts/whitelist-apply.sh).
+# With no VPS there is nothing to do: the next start reads it anyway. The Server
+# workflow runs this for action=whitelist (the Discord bot and /admin).
+whitelist_apply() {
+  if ! vps_exists; then
+    say "No VPS is running; the whitelist applies at the next start."
+    return
+  fi
+  say "Applying the whitelist to the running game..."
+  on vps "bash scripts/whitelist-apply.sh" ||
+    die "could not apply the whitelist (an older deploy without scripts/whitelist-apply.sh needs a redeploy)"
 }
 
 # --- Discord -------------------------------------------------------------------
@@ -1173,6 +1252,7 @@ case "${1:-} ${2:-}" in
   "restore "*) shift; restore "$@" ;;
   "rollback "*) rollback "${2:-}" ;;
   "unpin "*) shift; unpin_args "$@" ;;
+  "whitelist "*) shift; whitelist_args "$@" ;;
   "-h "* | "--help "* | "help "*) usage ;;
   # Hidden commands: `secrets` runs these with the decrypted values in the environment.
   "_tofu "*) shift; backend_guard; tofu -chdir="$ROOT/infra" "$@" ;;
@@ -1183,6 +1263,8 @@ case "${1:-} ${2:-}" in
   "_notify "*) discord_post "$2" ;;
   "_watchdog-deploy "*) watchdog_deploy ;;
   "_web-deploy "*) web_deploy ;;
+  "_discord-register "*) discord_register ;;
+  "_whitelist "*) shift; whitelist_edit "$@" ;;
   "_restic "*) shift; restic "$@" ;;
   "_base-image "*) base_image_id ;;
   "_base-image-age "*) base_image_age ;;
