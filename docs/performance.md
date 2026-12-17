@@ -111,11 +111,11 @@ pull, and from `start_interval`. The map pull was then the longest phase:
 
 ### The map as one archive
 
-> **Removed on 2026-12-17.** The archive was a second copy of the map
-> (about 1.7 GB) in the public bucket, which pushed R2 storage over its free
-> 10 GB. Starts pull the files one by one again (about 51 s on a VPS instead of
-> 17 s), and `publish-map.sh` deletes a leftover `map-state.tar`. What follows
-> is kept as the record of the measurement.
+> **Removed since (2026-11-29):** the archive kept a second 1.7 GiB copy of
+> the map in R2. The map is stored once again, as files, and `deploy.sh`
+> pulls them 64 at a time instead of 32. That costs some of the time below
+> (up to the 51 s vs 17 s measured on a VPS, less with the higher
+> parallelism; not measured yet), and saves the stop's tar and upload.
 
 `publish-map.sh` now also uploads the same files as one `map-state.tar` (not
 compressed again: the tiles are .gz already). `deploy.sh` downloads and
@@ -180,12 +180,14 @@ Built and tested on 2026-11-21 (see "The pre-built image on Hetzner" below).
 
 ## Read-only findings
 
-- **The vault copy streams through the laptop.** Every new file is downloaded
-  to the laptop (or the GitHub runner) and uploaded again, because the two
-  buckets have different keys. Copying inside R2 would need one key with
-  access to both, which the separate vault key exists to avoid. Since
-  2026-12-17 it is `restic copy` of the newest snapshot (`vault_sync`), which
-  moves only the data the vault lacks.
+- **The vault copy streams through the laptop.** `vault_copy` runs
+  `rclone copy backups:… vault:…` between two remotes with different keys.
+  rclone can only copy server side within one remote (one set of
+  credentials), so every new file is downloaded to the laptop (or the GitHub
+  runner) and uploaded again. It's incremental (`--ignore-existing`), so a
+  normal stop moves only that day's new packs. Copying inside R2 would need
+  one key with access to both buckets, which the separate vault key exists
+  to avoid. No change suggested.
 
 ## Staging runs on Hetzner (2026-11-21, cx33 in hel1)
 
@@ -306,7 +308,7 @@ everything worked. A new checkout or worktree needs the same.
 | Health check `start_interval` | passed (laptop and staging) | |
 | `fix_owner` | passed | chown 0–1 s on the VPS |
 | Restore and map pull side by side | passed (laptop and staging) | |
-| Map archive | download path measured on a VPS (17 s vs 51 s); publish path unit-tested | the first real stop publishes it |
+| Map archive | download path measured on a VPS (17 s vs 51 s); publish path unit-tested | removed again on 2026-11-29 to store the map once |
 | Pre-built image | passed (one clean start, c8) | start 260 s → 191 s; the fallback reached the deploy, but without clean times |
 | Faster stop | untested on a VPS | a staging stop doesn't back up; unit tests only. The first real stop is its test |
 | Server type benchmark | skipped | budget €0.50 |

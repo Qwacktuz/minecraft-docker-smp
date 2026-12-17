@@ -180,7 +180,7 @@ Mods, versions, configs, settings and tokens.
 
 *When:* You want a new server-side mod from Modrinth.
 
-1. **Laptop:** Add a line with only the slug (from modrinth.com/mod/<slug>) under MODRINTH_PROJECTS in compose.yml, e.g. `appleskin` is how an existing one looks. For a beta or alpha build write `slug:beta` or `slug:alpha`.
+1. **Laptop:** Add a line with only the slug (from modrinth.com/mod/<slug>) under MODRINTH_PROJECTS in compose.yml, e.g. `appleskin` is how an existing one looks. It gets the newest release, or the newest beta, then alpha, if the mod has no release.
 2. **Laptop:** Pin it. This looks up the version ID and reports missing dependencies:
 
    ```bash
@@ -261,7 +261,7 @@ Mods, versions, configs, settings and tokens.
    python3 scripts/pin_mods.py
    ```
 
-3. **Laptop:** Comment out every mod it warns has “no … version for 26.4”. Warned lines keep their old pin, which won't load. Then write the pins:
+3. **Laptop:** Mods with no release for 26.4 fall back to beta, then alpha, on their own (listed as `note: … now beta`). Comment out every mod with an `error: … no fabric version at all … for 26.4`: those lines keep their old pin, which won't load. Then write the pins:
 
    ```bash
    python3 scripts/pin_mods.py --write
@@ -393,6 +393,20 @@ Mods, versions, configs, settings and tokens.
 
 6. Commit and merge the secrets file to main, so the VPS and GitHub use it.
 
+### Get an email before R2 starts costing money
+
+*When:* Once. R2 is free up to 10 GB of storage (and 1 million writes, 10 million reads) a month; above that it bills. Nothing in this repository can set this up: it lives in the Cloudflare dashboard.
+
+1. **Cloudflare:** Manage Account → Notifications → Add.
+2. **Cloudflare:** Under Billing, choose **Usage Based Billing**.
+3. **Cloudflare:** Product **R2 Storage** (some accounts list it as R2 storage Standard), with a threshold of about **8 GB**: below the 10 GB free tier, so the email comes before the first charge. Add your email, then Save.
+4. **Cloudflare:** Optional: add a second one for R2 Class A operations at about 800,000 (the free tier is 1 million a month). The hourly backups, the vault copy and the map uploads are Class A writes.
+5. **Website:** The Storage card on /admin shows the same total after every stop, per bucket, without the dashboard.
+
+> The notification counts usage, not money, and Cloudflare checks it about once a day, so it can arrive a day late. If the dashboard names differ, look under Notifications for the billing or usage alert that takes a product and a threshold.
+
+> Hetzner has no spending alert. The idle auto-stop (2 hours) and the 14-day uptime cap are what keep a forgotten VPS cheap; see "The server didn't stop itself".
+
 ## Backups and restores
 
 Checking, restoring and undoing.
@@ -407,7 +421,7 @@ Checking, restoring and undoing.
    server backups
    ```
 
-2. **Laptop:** The vault keeps only the newest snapshot, plus the ones copied in the last 30 days:
+2. **Laptop:** The vault also has snapshots retention removed from R2 in the last 60 days:
 
    ```bash
    server backups --vault
@@ -486,22 +500,6 @@ Checking, restoring and undoing.
 
 2. With the VPS running, it takes a new safety backup first, so this is undoable too. With the VPS off, it starts the VPS from the safety backup instead of the newest one.
 
-### Make the vault smaller, or turn it off
-
-*When:* The vault holds about 30 days of stops and you want it smaller, or you don't want one.
-
-1. Every stop copies the newest snapshot into the vault, then forgets all but the newest (VAULT_KEEP=1). It can't forget what R2's bucket lock still protects (VAULT_LOCK_DAYS=30).
-2. **Cloudflare:** For a smaller vault, shorten the lock: R2 → cactuz-mc-vault → Settings → Bucket lock rules, e.g. 7 days.
-3. **Laptop:** Set VAULT_LOCK_DAYS in bin/server to the same number, commit and merge to main. The next stop (or this) trims it:
-
-   ```bash
-   server vault
-   ```
-
-4. To turn it off: remove the lock rule, wait until the newest file is 30 days old, delete the bucket, remove the vault line from stop in bin/server and the VAULT_* keys. Details: docs/backup.md#the-vault.
-
-> A shorter lock also means a stolen vault key could delete older copies sooner. With no vault, the only backups are in the bucket the VPS can write.
-
 ### Look at an old state without changing anything
 
 *When:* “What did spawn look like last month?”
@@ -523,7 +521,7 @@ Checking, restoring and undoing.
 
 *When:* server backups fails or lists nothing, and server check reports damage.
 
-1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world.
+1. **Laptop:** Don't start the VPS. A start with no snapshots refuses, and NEW_WORLD=1 would make a new world. Until this is sorted, put VAULT_TRIM=0 in front of every server vault and server stop, so the vault keeps everything it has.
 2. **Laptop:** Confirm the vault has the world:
 
    ```bash
@@ -536,7 +534,7 @@ Checking, restoring and undoing.
    server drill
    ```
 
-4. **Laptop:** Copy the whole vault bucket into an empty backup bucket with rclone. The vault is a complete restic repository with the same password. Then:
+4. **Laptop:** Copy the vault back into the backup bucket with rclone (vault → backups, the reverse of vault_copy in bin/server), then:
 
    ```bash
    server check 25
@@ -548,7 +546,7 @@ Checking, restoring and undoing.
    server start vps
    ```
 
-> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. See docs/backup.md#restore-from-the-vault.
+> Locks keep the vault's files for 30 days, so not even a stolen key can delete them. The vault's own trim refuses while the backups look empty, and only removes files that were gone from the backups for 60 days. See docs/backup.md#restore-from-the-vault.
 
 ## Pruning
 
@@ -915,3 +913,7 @@ Hetzner returns `resource_unavailable`.
 
 The mc-base image costs about €0.03 a month while it exists. The 14-day
 uptime cap limits a forgotten cx33 to about €4.84.
+
+R2 storage is free up to 10 GB a month, then $0.015 per GB-month; downloads
+are free. To be emailed before it bills: "Get an email before R2 starts
+costing money" above.

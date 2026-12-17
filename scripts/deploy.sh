@@ -30,11 +30,16 @@ if [[ "${BACKUPS:-}" == 1 ]]; then
   echo "COMPOSE_PROFILES=backup" >> "$ENV_FILE"
 fi
 
-# `map_pull <bucket>`: BlueMap's published files, back into its web folder.
+# `map_pull <bucket>`: the published map's files (map/), many at a time. The
+# map is stored only once, as files (scripts/publish-map.sh). On success it
+# writes $MAP_PULLED (as root, like the files).
 map_pull() {
+  # shellcheck disable=SC2016 # expanded in the container
   r2_rclone root "$APP_DIR/data/minecraft:/data" \
     copy "r2:$1/$MAP_PREFIX" "/data/${MAP_WEB#data/minecraft/}" \
-    --fast-list --transfers 32 --stats-one-line --stats 1m
+    --fast-list --transfers 64 --checkers 64 --stats-one-line --stats 1m &&
+    docker run --rm -v "$APP_DIR/data:/data" -e MARK="/data/${MAP_PULLED#data/}" "$ALPINE_IMAGE" \
+      sh -c 'mkdir -p "${MARK%/*}" && touch "$MARK"'
 }
 
 compose=(docker compose --env-file "$ENV_FILE")

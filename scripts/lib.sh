@@ -8,7 +8,7 @@
 BACKUP_IMAGE=itzg/mc-backup:2026.11.1@sha256:d731fa58822525cc65a23fbd82f472be4fc74854ee313da36bb4872bdba722c7
 ALPINE_IMAGE=alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 JAVA_IMAGE=eclipse-temurin:25.0.5_8-jre@sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6
-RCLONE_IMAGE=rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+RCLONE_IMAGE=rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
 
 # The restic host of the VPS backups (compose.yml RESTIC_HOST). Restores only
 # consider these snapshots.
@@ -64,14 +64,16 @@ r2_rclone() {
    # shellcheck disable=SC1091
    . ./.env
    set +a
-   export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare
+   # No config file: the remote is all environment, and /dev/null keeps rclone
+   # from printing a notice about the missing default one.
+   export RCLONE_CONFIG=/dev/null RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare
    export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
    export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
    export RCLONE_CONFIG_R2_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
    local as=()
    [[ "$user" == root ]] || as=(--user "$user")
    docker run --rm "${as[@]}" -v "$mount" \
-     -e RCLONE_CONFIG_R2_TYPE -e RCLONE_CONFIG_R2_PROVIDER -e RCLONE_CONFIG_R2_ACCESS_KEY_ID \
+     -e RCLONE_CONFIG -e RCLONE_CONFIG_R2_TYPE -e RCLONE_CONFIG_R2_PROVIDER -e RCLONE_CONFIG_R2_ACCESS_KEY_ID \
      -e RCLONE_CONFIG_R2_SECRET_ACCESS_KEY -e RCLONE_CONFIG_R2_ENDPOINT -e RCLONE_CONFIG_R2_NO_CHECK_BUCKET \
      "$RCLONE_IMAGE" "$@")
 }
@@ -80,9 +82,12 @@ r2_rclone() {
 # where scripts/publish-map.sh publishes them in PUBLIC_WORLD_BUCKET.
 MAP_WEB=data/minecraft/bluemap/web
 MAP_PREFIX=map
-# No longer published (it doubled the map's storage); publish-map.sh deletes
-# a leftover one.
+# The map as one tar, which earlier versions published next to map/. No longer
+# written or read; scripts/publish-map.sh deletes a leftover one.
 MAP_ARCHIVE=map-state.tar
+# Written by deploy.sh once the published map is pulled back: the local map then
+# holds everything published, so scripts/publish-map.sh may delete stale tiles.
+MAP_PULLED=data/minecraft/bluemap/.map-pulled
 
 # Gives the world files back to the game's user (uid 1000). Only files someone
 # else owns are changed (the map pull's, mostly): a restic restore as root

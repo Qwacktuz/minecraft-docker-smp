@@ -16,20 +16,22 @@ import os
 import sys
 args = sys.argv[1:]
 keys = {name: os.environ.get(name) for name in
-        ("RCLONE_CONFIG_R2_ACCESS_KEY_ID", "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY", "RCLONE_CONFIG_R2_ENDPOINT")}
+        ("RCLONE_CONFIG", "RCLONE_CONFIG_R2_ACCESS_KEY_ID", "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY", "RCLONE_CONFIG_R2_ENDPOINT")}
 with open(os.environ["MOCK_LOG"], "a") as log:
     log.write(json.dumps({"argv": args, "keys": keys}) + "\n")
 if args[:2] == ["compose", "ps"] and os.environ.get("GAME_RUNNING"):
     print("minecraft-service")
-if "deletefile" in args and os.environ.get("DELETE_FAIL"):
-    sys.exit(1)  # rclone's deletefile fails when the object doesn't exist
+if "lsf" in args:  # the published map's files
+    print(os.environ.get("PUBLISHED", ""))
+if "r2:pub/map-state.tar" in args and os.environ.get("ARCHIVE_FAIL"):
+    sys.exit(1)
 '''
 ENV = ("R2_ENDPOINT=https://r2.invalid\nR2_ACCESS_KEY_ID=key-id\n"
        "R2_SECRET_ACCESS_KEY=secret-key\n")
 
 
 class PublishTests(unittest.TestCase):
-    def run_script(self, script, bucket="pub", web=True, world=False, **env):
+    def run_script(self, script, bucket="pub", web=True, world=False, pulled=False, **env):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         app = Path(temp.name)
@@ -42,6 +44,10 @@ class PublishTests(unittest.TestCase):
             maps.mkdir(parents=True)
             (maps.parents[1] / "index.html").write_text("<html>")
             (maps.parents[1] / "settings.json").write_text("{}")
+            (maps / "tile.prbm.gz").write_bytes(b"tile")
+            (maps.parents[1] / "sql.php").write_text("<?php")
+        if pulled:
+            (app / "data/minecraft/bluemap/.map-pulled").touch()
         if world:
             (app / "data/minecraft/world").mkdir(parents=True)
             (app / "data/minecraft/world/level.dat").write_bytes(b"level")
@@ -59,7 +65,9 @@ class PublishTests(unittest.TestCase):
         return app, result, [call for call in calls if call["argv"][:1] == ["run"]]
 
     def assert_keys_by_name_only(self, run):
-        self.assertEqual(run["keys"], {"RCLONE_CONFIG_R2_ACCESS_KEY_ID": "key-id",
+        # RCLONE_CONFIG=/dev/null: no config file, and no notice about a missing one.
+        self.assertEqual(run["keys"], {"RCLONE_CONFIG": "/dev/null",
+                                       "RCLONE_CONFIG_R2_ACCESS_KEY_ID": "key-id",
                                        "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY": "secret-key",
                                        "RCLONE_CONFIG_R2_ENDPOINT": "https://r2.invalid"})
         self.assertNotIn("secret-key", " ".join(run["argv"]))
@@ -72,27 +80,53 @@ class PublishTests(unittest.TestCase):
         self.assertIn(f"{app}/data/minecraft/bluemap/web:/work:ro", argv)
         image = next(arg for arg in argv if arg.startswith("rclone/rclone:"))
         rclone = argv[argv.index(image) + 1:]
-        # copy (never sync), from the mount to the bucket's map/ prefix.
+        # Without a pull on this VPS: copy (never sync), from the mount to map/.
         self.assertEqual(rclone[:3], ["copy", "/work", "r2:pub/map"])
         self.assertIn("sql.php", rclone)
         # The browser decompresses the tiles; a Content-Encoding header would break that.
         self.assertNotIn("Content-Encoding", " ".join(rclone))
         self.assert_keys_by_name_only(runs[0])
 
-    def test_publishes_no_archive_and_deletes_a_leftover_one(self):
+    def rclone(self, run):
+        argv = run["argv"]
+        image = next(arg for arg in argv if arg.startswith("rclone/rclone:"))
+        return argv[argv.index(image) + 1:]
+
+    def test_syncs_when_this_vps_started_from_the_published_map(self):
+        # 1 stale tile of 4 published files (25%): it goes.
+        published = "index.html\nsettings.json\nmaps/world/tile.prbm.gz\nmaps/world/stale.prbm.gz"
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rclone(runs[0])[:2], ["lsf", "-R"])
+        sync = self.rclone(runs[1])
+        self.assertEqual(sync[:3], ["sync", "/work", "r2:pub/map"])
+        self.assertEqual(sync[sync.index("--max-delete") + 1], "1")
+        self.assertIn("1 of 4 published files are stale", result.stdout)
+
+    def test_copies_when_too_much_would_be_deleted(self):
+        published = "index.html\nmaps/world/a.prbm.gz\nmaps/world/b.prbm.gz"
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rclone(runs[1])[0], "copy")
+        self.assertNotIn("--max-delete", self.rclone(runs[1]))
+        self.assertIn("copying without deleting", result.stderr)
+        # An admin can allow it for one run.
+        _, result, runs = self.run_script("publish-map.sh", pulled=True, PUBLISHED=published,
+                                          MAP_MAX_DELETE_PERCENT="100")
+        self.assertEqual(self.rclone(runs[1])[0], "sync")
+
+    def test_stores_the_map_once_and_deletes_a_leftover_archive(self):
         app, result, runs = self.run_script("publish-map.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(runs), 2)  # the files, then the leftover archive's deletion
-        self.assertFalse(any("tar" in run["argv"] for run in runs))
-        delete = runs[1]["argv"]
-        image = next(arg for arg in delete if arg.startswith("rclone/rclone:"))
-        self.assertEqual(delete[delete.index(image) + 1:], ["deletefile", "r2:pub/map-state.tar"])
+        self.assertEqual(len(runs), 2)  # the files, then the leftover archive's delete
+        self.assertFalse(any(any(arg == "tar" for arg in run["argv"]) for run in runs))
+        self.assertEqual(self.rclone(runs[1]), ["deletefile", "r2:pub/map-state.tar"])
         self.assert_keys_by_name_only(runs[1])
 
-    def test_no_leftover_archive_is_no_failure(self):
-        _, result, _ = self.run_script("publish-map.sh", DELETE_FAIL="1")
+    def test_a_failed_archive_delete_is_not_an_error(self):
+        _, result, runs = self.run_script("publish-map.sh", ARCHIVE_FAIL="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
+        self.assertIn("deletefile", runs[-1]["argv"])
 
     def test_skips_without_a_bucket_or_a_map(self):
         _, result, runs = self.run_script("publish-map.sh", bucket="")

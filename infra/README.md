@@ -54,11 +54,9 @@ vault.
 - **`cactuz-mc-world`**: public, at `world.cactuz.dev`: `world.zip` and `map/`.
 - **`mc-smp-web`**: private, read by the web app: `backups.json`.
 - **`cactuz-mc-tofu-state`**: the OpenTofu state, locked during runs (`use_lockfile`).
-- **`cactuz-mc-vault`**: a minimal copy of the backups (the newest snapshot,
-  plus what the lock protects). R2 bucket lock rules keep `data/`, `index/`,
-  `keys/` and `snapshots/` for 30 days, so not even a stolen key can delete
-  them. If you change the rule, change `VAULT_LOCK_DAYS` in `bin/server` too
-  ([docs/backup.md](../docs/backup.md#the-vault)).
+- **`cactuz-mc-vault`**: a copy of the backups. R2 bucket lock rules keep
+  `data/`, `index/`, `keys/` and `snapshots/` for 30 days, so not even a stolen VPS
+  key can delete them.
 
 The R2 tokens are object read & write and expire after a year; renew them before
 then. A renewed R2 token comes with a new key ID and secret, which go into the

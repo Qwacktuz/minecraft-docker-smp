@@ -27,6 +27,7 @@ COMPOSE = """services:
         balm # soft dependency
         simple-voice-chat:beta
         needs-dep
+        alpha-only
 
       RCON_CMDS_STARTUP: |-
         gamerule players_sleeping_percentage 0
@@ -50,6 +51,7 @@ VERSIONS = {
     "simple-voice-chat": [version("P5", "sv000002", "2.6.7-alpha", "alpha", "2026-11-15T00:00:00Z"),
                           version("P5", "sv000001", "2.6.6", "beta", "2026-11-05T00:00:00Z")],
     "needs-dep": [version("P6", "nd000001", "1.0", "release", "2026-11-04T00:00:00Z", ["P9"])],
+    "alpha-only": [version("P7", "ao000001", "0.1-alpha", "alpha", "2026-11-06T00:00:00Z")],
 }
 
 
@@ -88,15 +90,16 @@ class PinModsTests(unittest.TestCase):
             code = pin_mods.main(["--compose", str(compose), *argv], fetch=api)
         return code, compose.read_text(), out.getvalue(), err.getvalue(), api
 
-    def test_pins_newest_allowed_version_with_a_comment(self):
+    def test_pins_most_stable_kind_that_exists(self):
         code, text, _, err, api = self.run_pin(COMPOSE, "--write")
         self.assertEqual(code, 0, err)
         for line in ("        datapack:skull-portable:dp000001 # 1.4\n",
-                     "        fabric-api:fa000001 # 0.140.0\n",  # the newer beta isn't allowed
-                     "        c2me-fabric:c2000001 # 0.3.5+alpha.1 [alpha]\n",
+                     "        fabric-api:fa000001 # 0.140.0\n",  # a release beats a newer beta
+                     "        c2me-fabric:c2000000 # 0.3.4\n",  # a release beats a newer alpha, even with :alpha
                      "        servercore:sc000001 # 1.5.10\n",
                      "        balm:ba000001 # 21.0.1 (soft dependency)\n",
-                     "        simple-voice-chat:sv000001 # 2.6.6 [beta]\n"):  # alpha isn't allowed
+                     "        simple-voice-chat:sv000001 # 2.6.6 [beta]\n",  # no release: a beta beats an alpha
+                     "        alpha-only:ao000001 # 0.1-alpha [alpha]\n"):  # nothing better
             self.assertIn(line, text)
         # Untouched: comments, blank lines, other keys.
         self.assertIn("        #fabricexporter # No 26.3 release yet\n", text)
@@ -108,12 +111,13 @@ class PinModsTests(unittest.TestCase):
 
     def test_rerun_keeps_type_and_note_and_updates(self):
         _, text, _, _, _ = self.run_pin(COMPOSE, "--write")
-        VERSIONS["c2me-fabric"].insert(0, version("P2", "c2000002", "0.3.6+alpha.0", "alpha",
-                                                  "2026-11-19T00:00:00Z"))
-        self.addCleanup(VERSIONS["c2me-fabric"].pop, 0)
-        code, again, _, _, _ = self.run_pin(text, "--write")
+        VERSIONS["alpha-only"].insert(0, version("P7", "ao000002", "0.2-alpha", "alpha",
+                                                 "2026-11-19T00:00:00Z"))
+        self.addCleanup(VERSIONS["alpha-only"].pop, 0)
+        code, again, _, err, _ = self.run_pin(text, "--write")
         self.assertEqual(code, 0)
-        self.assertIn("        c2me-fabric:c2000002 # 0.3.6+alpha.0 [alpha]\n", again)
+        self.assertIn("        alpha-only:ao000002 # 0.2-alpha [alpha]\n", again)
+        self.assertNotIn("now alpha", err)  # same kind as before: no note
         self.assertIn("        balm:ba000001 # 21.0.1 (soft dependency)\n", again)
         self.assertEqual(again.count("\n"), text.count("\n"))
 
@@ -124,8 +128,39 @@ class PinModsTests(unittest.TestCase):
         missing = COMPOSE.replace("        balm # soft dependency\n", "        gone-mod\n")
         code, text, _, err, _ = self.run_pin(missing, "--write")
         self.assertEqual(code, 1)
-        self.assertIn("gone-mod: no release-or-better fabric version", err)
+        self.assertIn("error: gone-mod: no fabric version at all (release, beta or alpha) for 26.3", err)
         self.assertIn("        gone-mod\n", text)
+
+    def test_moves_back_to_a_release_and_notes_changes_of_kind(self):
+        _, text, _, err, _ = self.run_pin(COMPOSE, "--write")
+        self.assertIn("note: alpha-only: now alpha (new; no release or beta for 26.3)", err)
+        self.assertIn("note: simple-voice-chat: now beta (new; no release for 26.3)", err)
+        self.assertNotIn("note: fabric-api: now", err)  # new and a release: nothing to say
+        VERSIONS["alpha-only"].append(version("P7", "ao000003", "1.0", "release", "2026-11-01T00:00:00Z"))
+        self.addCleanup(VERSIONS["alpha-only"].pop)
+        code, again, _, err, _ = self.run_pin(text, "--write")
+        self.assertEqual(code, 0, err)
+        self.assertIn("        alpha-only:ao000003 # 1.0\n", again)  # older, but a release
+        self.assertIn("note: alpha-only: now release (was alpha)", err)
+
+    def test_falls_back_on_a_new_game_version(self):
+        pinned = "      VERSION: \"26.3\"\n      MODRINTH_PROJECTS: |\n        lithium:li000001 # 0.20\n"
+        versions = {"26.3": [version("P8", "li000001", "0.20", "release", "2026-10-01T00:00:00Z")],
+                    "26.4": [version("P8", "li000002", "0.21-beta", "beta", "2026-12-01T00:00:00Z")]}
+        def fetch(path, query=None):
+            if path.startswith("project/lithium"):
+                return versions[json.loads(query["game_versions"])[0]]
+            return FakeApi()(path, query)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        compose = Path(temp.name) / "compose.yml"
+        compose.write_text(pinned)
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = pin_mods.main(["--compose", str(compose), "--write", "--game-version", "26.4"], fetch=fetch)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("        lithium:li000002 # 0.21-beta [beta]\n", compose.read_text())
+        self.assertIn("note: lithium: now beta (was release; no release for 26.4)", err.getvalue())
 
     def test_notes_client_only_mods_that_nothing_requires(self):
         code, _, _, err, _ = self.run_pin(COMPOSE, "--write")

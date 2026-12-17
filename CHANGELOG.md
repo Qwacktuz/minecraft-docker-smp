@@ -1,24 +1,111 @@
 # Changelog
 
-## Unreleased: a minimal vault (2026-12-17)
+## Unreleased: mods fall back to beta, then alpha, by themselves (2026-12-03)
 
-- The vault keeps the newest snapshot instead of every file ever backed up.
-  Each stop (and `server vault`) runs `restic copy` of the newest VPS snapshot
-  into the vault, then `forget --keep-last 1` and a prune that only deletes
-  unused data. Snapshots younger than the bucket lock (`VAULT_LOCK_DAYS`, 30)
-  stay until it runs out. Each bucket keeps its own key (restic's rclone
-  backend); the vault key still never reaches the VPS.
-- `VAULT_KEEP` and `VAULT_LOCK_DAYS` in `bin/server`; how to make the vault
-  smaller or remove it: [docs/backup.md](docs/backup.md#the-vault).
-- The vault no longer holds older history or the `pre-prune`/`pre-restore`
-  snapshots; those live in the backup bucket only.
+- `scripts/pin_mods.py` picks, for each mod, the newest release for the game
+  version; if there is none, the newest beta; if none, the newest alpha. No
+  more `slug:beta` / `slug:alpha` opt-ins (old ones still parse). A mod moves
+  back to a release by itself once one exists, and a change of kind is printed
+  as `note: <slug>: now beta (was release; no release for 26.4)`.
+- A mod with no build at all for the game version is now an `error:` (still
+  exit 1, the line keeps its old pin), so a game version bump only needs you to
+  look at those. Picks for 26.3 are unchanged.
 
-## Unreleased: no more map archive (2026-12-17)
+## Unreleased: anti-xray again, without Fast Noise (2026-12-03)
 
-- `publish-map.sh` no longer uploads `map-state.tar`, a second copy of the map
-  (about 1.7 GB) that pushed R2 storage past its free 10 GB. It deletes a
-  leftover one at the next stop. `deploy.sh` pulls the map file by file again,
-  which makes a start about 35 s slower on a VPS.
+- **AntiXray** (DrexHD, `anti-xray` 1.4.17) hides ores from x-ray clients
+  with its defaults: engine mode 3 (fake ores) in the overworld, mode 1 in
+  the Nether. The world on disk is unchanged. Chests a player can see or open
+  arrive as chests (checked with a real client), unlike with Meow.
+- **Fast Noise (`zfastnoise`) and `zconfig` are removed.** Fast Noise
+  refuses to load beside AntiXray. Measured cost of the swap: about 3–4% more
+  CPU for overworld generation and 10% for the Nether, and about 20% more
+  CPU per chunk sent to players in mode 3. Tick times stayed the same. See
+  [docs/antixray.md](docs/antixray.md).
+- Fixed the same day: a comma in the new comment in `MODRINTH_PROJECTS` broke
+  the start (`Project(s) could not be located`), because mc-image-helper
+  splits that list on commas as well. `tests/test_compose.py` now fails on
+  any entry that is neither a pinned project nor a comment.
+
+## Unreleased: the bucket sizes upload without CreateBucket (2026-11-29)
+
+- `server vault` failed to publish `storage.json` with `403 AccessDenied` on
+  `CreateBucket`: the `backups` remote in `bin/server` was only ever read from
+  before, and lacked `no_check_bucket`, so rclone tried to create the web
+  bucket before uploading, which the bucket-scoped key may not do. It now sets
+  `RCLONE_CONFIG_BACKUPS_NO_CHECK_BUCKET=true`, like the vault remote.
+
+## Unreleased: the map is stored once (2026-11-29)
+
+- `publish-map.sh` no longer uploads the map a second time as
+  `map-state.tar` (about 1.7 GiB in the public bucket), and deletes a
+  leftover one. `deploy.sh` pulls the map's files instead, 64 at a time (was
+  32). Starts get slower by up to about 35 s on a VPS (51 s vs 17 s measured
+  for the old file-by-file pull and the archive), less with the higher
+  parallelism; stops skip the tar and upload. See [docs/map.md](docs/map.md).
+
+## Unreleased: an R2 usage alert, in the runbook (2026-11-29)
+
+- [docs/runbook.md](docs/runbook.md): "Get an email before R2 starts costing
+  money", a Cloudflare Usage Based Billing notification at about 8 GB of R2
+  storage (the free tier is 10 GB). It's set in the dashboard; nothing in the
+  repository changes.
+
+## Unreleased: bucket sizes on /admin (2026-11-29)
+
+- `server vault` (and so every stop) measures the backups, vault, public world
+  and web buckets after the vault copy and publishes `storage.json` to the web
+  app's bucket (`scripts/storage.py`). `/admin` has a Storage card: each
+  bucket's size and file count, the total against R2's 10 GB free tier, and
+  the cost above it. See [docs/web.md](docs/web.md).
+
+## Unreleased: rclone without the config-file notice (2026-11-29)
+
+- rclone printed `Config file ".../rclone.conf" not found - using defaults`
+  on every call. Its remotes are all set by environment, so `bin/server`
+  (vault copy and trim) and `r2_rclone` in `scripts/lib.sh` now set
+  `RCLONE_CONFIG=/dev/null`: no config file, and no notice.
+
+## Unreleased: `server unpin` checks the ID (2026-11-29)
+
+- `server unpin <id>` printed "Unpinned" even when no snapshot had that ID:
+  `restic tag` ignores unknown IDs and exits 0. It now looks the ID up among
+  the pinned snapshots in R2 first and fails otherwise. IDs from
+  `server backups --vault` can differ: tagging rewrites a snapshot under a new
+  ID, and the vault keeps the old versions.
+
+## Unreleased: the vault and the map stop growing forever (2026-11-28)
+
+- **Vault trim.** Every vault copy (`server vault`, each `server stop`) now
+  deletes vault files that retention dropped from the backups at least 60 days
+  earlier (`VAULT_TRIM_DAYS`). `scripts/vault_trim.py` decides; its record of
+  when each file went missing is `trim/pending.tsv` in the vault. It never
+  touches `config` or `keys/`, and refuses when the backups look wiped or more
+  than 50% of the vault's data would go at once (`VAULT_TRIM_MAX_PERCENT`).
+  `VAULT_TRIM=0` skips it. A refusal only warns. See
+  [docs/backup.md](docs/backup.md#how-the-vault-is-trimmed).
+- **Map sync.** `scripts/publish-map.sh` uses `rclone sync` instead of `copy`
+  when this VPS started from the published map (`deploy.sh` writes
+  `bluemap/.map-pulled` after a successful pull) and at most 25% of the
+  published files would go (`MAP_MAX_DELETE_PERCENT`), so purged or dropped
+  tiles leave the bucket. Otherwise it copies as before. See
+  [docs/map.md](docs/map.md).
+
+## Unreleased: dependency updates, TypeScript stays on 6 (2026-11-24)
+
+- `itzg/minecraft-server` 2026.11.0-java25 → 2026.11.1-java25 (new digest).
+- `web/`: `@sveltejs/vite-plugin-svelte` 7.3.2, `@cloudflare/workers-types`
+  5.20261124.1, wrangler 4.167.0 (lockfile). `allowScripts` now names
+  `workerd@1.20261123.1` instead of 1.20261118.1, which nothing installs any
+  more.
+- Already newest: every mod and the Fabric loader (`pin_mods.py`), Minecraft
+  26.3 (26.4 is still in snapshots), the other images, the Actions, devenv
+  2.4.0 and the OpenTofu providers.
+- `renovate.json`: `typescript` held below 7. TypeScript 7 has no JavaScript
+  compiler API, so `@sveltejs/kit` 3.4 won't load (`vite build`, `vitest` and
+  `svelte-check` all fail) and npm refuses the lockfile (both kit and
+  svelte-check cap it at `^6`). Renovate closes the TypeScript 7 PR. See
+  [docs/updates.md](docs/updates.md) for when to lift it.
 
 ## Unreleased: update and Cloudflare docs (2026-11-22)
 

@@ -19,7 +19,7 @@ server stop local        # only the local copy (needed when the VPS runs too)
 server status            # where is it running, and when was the last backup?
 server prune --dry-run   # which unused chunks would pruning delete?
 server prune             # back up, then delete unused chunks on the VPS
-server vault             # copy the newest backup into the vault bucket, trim the rest
+server vault             # copy the backups into the locked vault bucket now
 server start staging     # a throwaway test VPS (mc-staging) from the newest backup
 server stop staging      # delete it again (nothing is backed up)
 server tofu plan         # run OpenTofu by hand with the encrypted credentials
@@ -104,6 +104,10 @@ container use and kills in `world/ledger.sqlite` (in the backups, not in
 roll back in game, e.g. `/lg i` (inspect blocks by clicking), `/lg search
 player:Name range:20 after:2d`, `/lg rollback range:20 before:1h`.
 
+**Anti-xray.** [AntiXray](https://modrinth.com/mod/anti-xray) sends fake ores
+in place of hidden ones, so x-ray clients see noise. Why, what it costs and
+how to undo it: [docs/antixray.md](docs/antixray.md).
+
 **Pruning** deletes chunks nobody spent time in, while keeping builds, player
 homes, recent activity and a buffer around them. It can also run automatically
 every month on `stop`. Rules, dry runs and rollbacks: [docs/pruning.md](docs/pruning.md).
@@ -121,7 +125,7 @@ The R2 backups and the OpenTofu state are separate and are never deleted.
 `start vps` deploys the current commit from GitHub, so push it first.
 
 **Outside devenv you need:** a running Docker daemon (OrbStack or Docker Desktop),
-the Tailscale app, and your Age key in `SOPS_AGE_KEY_FILE` (default
+the Tailscale app (on Windows: the Tailscale client inside WSL), and your Age key in `SOPS_AGE_KEY_FILE` (default
 `~/.config/sops/age/keys.txt`).
 
 ## What runs
@@ -179,16 +183,16 @@ On the VPS, `stop` does these in order, and stops at any failure with the VPS st
 4. Shuts down and publishes `world.zip`, the web app's backup list and
    whitelist, and the web map. A failed upload only warns.
 5. Deletes the VPS.
-6. Copies the newest backup into the **vault** bucket from your laptop (or the
-   GitHub runner), then trims the vault. That needs `restic` and `rclone`, which
-   devenv provides.
+6. Copies the backup repository into the **vault** bucket from your laptop. That
+   needs `rclone`, which devenv provides.
 
-The vault is a second, minimal copy: the newest snapshot, plus what R2's bucket
-lock still protects (snapshots copied in the last 30 days). The lock refuses
-deletes for 30 days, and the VPS has no key for the vault, so even a compromised
-server or a leaked VPS key can't destroy it. Run it again any time with
-`server vault`. What it keeps, how to make it smaller, and restoring from it:
-[docs/backup.md](docs/backup.md#the-vault).
+The copy only ever adds files. R2 bucket locks keep them for 30 days, and the VPS
+has no key for it, so even a compromised server can't destroy the backups. So the
+vault doesn't grow forever, the same step then deletes files that retention
+dropped from the backups at least 60 days earlier, and refuses when the backups
+look wiped ([docs/backup.md](docs/backup.md#how-the-vault-is-trimmed)). Copy
+again any time with `server vault`. Restoring from the vault:
+[docs/backup.md](docs/backup.md#restore-from-the-vault).
 
 ## Secrets
 
@@ -259,6 +263,35 @@ devenv update        # bump the pinned tool versions (commit devenv.lock)
 Commits run ShellCheck, actionlint, nixfmt and `tofu fmt` hooks. CI runs
 `devenv test` on every push and pull request and never touches a server. The
 tests use mocks and dummy credentials.
+
+### Windows (WSL2)
+
+devenv needs Nix, which doesn't run on Windows itself, so use it inside WSL2.
+Everything above then works unchanged.
+
+1. In an admin PowerShell, run `wsl --install` (Ubuntu), reboot, and create
+   your Linux user.
+2. In Ubuntu, install Nix and devenv:
+   ```bash
+   sh <(curl -L https://nixos.org/nix/install) --daemon
+   nix profile install nixpkgs#devenv
+   ```
+   Optionally add direnv: `nix profile install nixpkgs#direnv`, then
+   `echo 'eval "$(direnv hook bash)"' >> ~/.bashrc`.
+3. **Docker:** Docker Desktop on Windows with *Settings → Resources → WSL
+   integration → Ubuntu* turned on. It plays OrbStack's part.
+4. **Tailscale inside WSL**, as its own tailnet device:
+   `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
+   MagicDNS through the Windows client is unreliable from WSL.
+5. Put the Age key at `~/.config/sops/age/keys.txt`, and set up git and SSH in
+   WSL.
+6. Clone into the Linux home folder (`~`), not `/mnt/c/…`: the Windows drive is
+   slow from WSL and loses the executable bits on the scripts. Then run
+   `devenv shell` and `validate`.
+
+WSL2 gets half the RAM by default. If `server start local` runs short, raise it
+in `%UserProfile%\.wslconfig` (`[wsl2]`, then `memory=12GB`). For an editor, use
+VS Code's WSL extension and run `code .` from inside the repo.
 
 ## Layout
 

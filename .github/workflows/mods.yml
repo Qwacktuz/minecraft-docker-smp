@@ -61,7 +61,7 @@ jobs:
             echo '```'
             if [ -s warnings.txt ]; then
               echo
-              echo "**Warnings** (fix in compose.yml, then run the workflow again):"
+              echo "**From pin_mods.py** (\`error:\` lines fail this job; fix them in compose.yml, then run the workflow again):"
               echo
               sed 's/^/- /' warnings.txt
             fi

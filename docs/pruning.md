@@ -84,8 +84,7 @@ Every pre-prune snapshot stays in R2 until someone has checked the pruned world:
    ```
 
    Normal retention (`PRUNE_RESTIC_RETENTION` in compose.yml) may then delete it
-   from R2. The vault only keeps the newest snapshots, so after that the
-   pre-prune world is gone for good.
+   from R2. The vault keeps its own copy anyway: copies into it only add files.
 3. If something is missing, undo the prune instead (next sections).
 
 `unpin` runs in the VPS backup container while the VPS is up, and from the laptop
