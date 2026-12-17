@@ -251,54 +251,41 @@ Mods, versions, configs, settings and tokens.
 
 ### Move to a new Minecraft version
 
-*When:* For example 26.3 → 26.4.
+*When:* A “feat(minecraft): move to …” PR into dev appeared. Until then, an issue labelled minecraft-version says what it's waiting for: a hotfix in testing, or mods without a build. To start it now: GitHub → Actions → Minecraft version → Run workflow, with a version in game_version.
 
-1. **Laptop:** Note the last backup of the old version, for a rollback:
+1. **GitHub:** Read the PR's Checks table. ⚠️ rows don't block but need a look: if it says to make a new VanillaTweaks share code, make it on vanillatweaks.net with the packs it names, and commit it to version/update.
+2. **Laptop:** Note the last backup of the old version, for a rollback:
 
    ```bash
    server backups
    ```
 
-2. **Laptop:** Branch from dev, set VERSION in compose.yml, then do a dry run:
+3. **Laptop:** Fetch the branch and boot it on a throwaway world:
 
    ```bash
-   python3 scripts/pin_mods.py
+   git fetch origin version/update && git checkout version/update
    ```
-
-3. **Laptop:** Mods with no release for 26.4 fall back to beta, then alpha, on their own (listed as `note: … now beta`). Comment out every mod with an `error: … no fabric version at all … for 26.4`: those lines keep their old pin, which won't load. Then write the pins:
-
-   ```bash
-   python3 scripts/pin_mods.py --write
-   ```
-
-4. **Laptop:** Check by hand: BlueMap and Ledger support the version (pinned above), MCA Selector in scripts/prune.sh (its GitHub release notes), and the VanillaTweaks share code.
-5. **Laptop:**
 
    ```bash
    scripts/smoke-test.sh 'rcon:list'
    ```
 
-6. **Laptop:** The real world upgrades on a read-only copy:
+4. **Laptop:** The real world upgrades on a read-only copy. Join it with the new client:
 
    ```bash
    server start local
    ```
 
-7. **Laptop:** Optionally, on real Hetzner hardware (commit must be pushed):
+5. **Laptop:**
 
    ```bash
-   server start staging
+   server stop local
    ```
 
-8. **Laptop:**
+6. Tell the players the new version, and to update client mods like Simple Voice Chat.
+7. **GitHub:** Merge into dev, then dev into main, then start or redeploy. The world converts on the first start, and the next weekly run closes the issue.
 
-   ```bash
-   server stop staging
-   ```
-
-9. Merge to main, then start or redeploy. The world converts on the first start.
-
-> A world can't be downgraded. To undo: revert the commit on main, then run server restore with the ID you noted, which replaces the world with it.
+> A world can't be downgraded. To undo: revert the merge on main, then run server restore with the ID you noted, which replaces the world with it. Details and the by-hand way: docs/updates.md, “A new Minecraft version”.
 
 ### Change a mod's config
 
