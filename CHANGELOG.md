@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased: Minecraft versions come as a PR (2026-12-17)
+
+- `.github/workflows/version.yml` runs `scripts/new_version.py` every Monday
+  (and from the Actions tab). Once a newer Minecraft release has settled (7
+  days old, and no hotfix candidate for it in the last 7 days) and nothing
+  blocks, it opens one PR into `dev` with the new `VERSION`, every mod re-pinned
+  for it and the Fabric loader. It never merges itself: the PR's checklist ends
+  with `server start local` on a copy of the real world.
+- Until then one issue (label `minecraft-version`) says what it waits for,
+  updated weekly: the date, a hotfix in testing, mods without a build, a newer
+  Java, missing VanillaTweaks packs. MCA Selector and beta/alpha fallbacks are
+  only reported.
+- The VanillaTweaks share code is tied to one game version (`fBtCTb` is for
+  26.3); the PR says when a new one is needed and with which packs.
+- Run with `game_version` to upgrade early (the checks still apply). The steps:
+  [docs/updates.md](docs/updates.md#a-new-minecraft-version).
+
 
 ## Unreleased: a minimal vault (2026-12-17)
 
