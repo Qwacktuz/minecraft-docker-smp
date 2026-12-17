@@ -5,6 +5,8 @@ run-name: Server ${{ inputs.action }}
 # It runs bin/server, exactly like the laptop, so the two never drift apart.
 #
 # - "Run workflow" (anyone with write access): start or stop the VPS.
+# - action=whitelist: put whitelist.json into the running game over RCON, no
+#   restart. The Discord bot and /admin start it after a whitelist change.
 # - The idle auto-stop: the Cloudflare Worker in watchdog/ checks the player
 #   count every 5 minutes and starts this workflow with action=stop. (GitHub's
 #   own schedule skipped most runs, so it isn't used.)
@@ -18,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Start or stop the VPS
+        description: Start or stop the VPS, or apply whitelist.json to the running game
         type: choice
-        options: [start, stop]
+        options: [start, stop, whitelist]
         default: start
 
 permissions:
@@ -79,7 +81,12 @@ jobs:
         env:
           ACTION: ${{ inputs.action }}
         run: |
-          if [[ "$ACTION" == start ]]; then set -- start vps; else set -- stop; fi
+          case "$ACTION" in
+            start) set -- start vps ;;
+            stop) set -- stop ;;
+            whitelist) set -- whitelist apply ;;
+            *) echo "unknown action: $ACTION" >&2; exit 1 ;;
+          esac
           devenv shell bin/server "$@"
 
       - name: Remove the Age key

@@ -1,8 +1,10 @@
 // whitelist.json in the WEB bucket (docs/discord-bot.md#the-whitelist): read,
 // and changed with a conditional put, so two edits at once can't lose one.
 // scripts/deploy.sh hands it to the game at every start.
+import { dispatch, runsInFlight } from '../../../../watchdog/src/minecraft.js';
 import { check, WhitelistError } from '../whitelist';
 import type { Env } from './env';
+import { getStatus } from './status';
 
 const KEY = 'whitelist.json';
 
@@ -44,4 +46,25 @@ export async function minecraftName(name: string): Promise<string | null> {
 	if (response.status >= 500) throw new Error(`the name lookup failed (${response.status})`);
 	const body = (await response.json().catch(() => null)) as { success?: boolean; data?: { player?: { username?: string } } } | null;
 	return body?.success && body.data?.player?.username ? body.data.player.username : null;
+}
+
+/**
+ * After a change: when the game is up, starts the Server workflow with
+ * action=whitelist, which puts whitelist.json into the game over RCON without a
+ * restart (scripts/whitelist-apply.sh). Returns how the change takes effect, for
+ * the reply. Never while another run is queued or running: GitHub cancels a
+ * pending run of the same group, and that could be a start. A running start
+ * reads the new list anyway.
+ */
+export async function applyNow(env: Env): Promise<string> {
+	try {
+		if ((await getStatus(env)).state !== 'online') return 'It applies at the next start.';
+		if ((await runsInFlight(env)) > 0) return 'A start or stop is running; it applies at the next start.';
+		await dispatch(env, 'whitelist');
+		console.log(JSON.stringify({ event: 'dispatch', action: 'whitelist' }));
+		return 'Applying it to the running server now (about a minute).';
+	} catch (e) {
+		console.error(JSON.stringify({ event: 'whitelist-apply-failed', error: (e as Error).message }));
+		return "It applies at the next start (couldn't apply it now).";
+	}
 }

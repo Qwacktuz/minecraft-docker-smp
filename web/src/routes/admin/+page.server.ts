@@ -6,7 +6,7 @@ import { getRuns } from '#lib/server/runs.ts';
 import { getPlayers, getStorage, getVps } from '#lib/server/published.ts';
 import { getStatusAndAddress } from '#lib/server/status.ts';
 import { getUsage } from '#lib/server/usage.ts';
-import { changeWhitelist, getWhitelist } from '#lib/server/whitelist.ts';
+import { applyNow, changeWhitelist, getWhitelist } from '#lib/server/whitelist.ts';
 import { add, isName, remove } from '#lib/whitelist.ts';
 import { summarize } from '#lib/storage.ts';
 import { current } from '#lib/vps.ts';
@@ -62,7 +62,7 @@ async function editWhitelist(request: Request, action: 'add' | 'remove', admin?:
 		return fail(400, { whitelist: (e as Error).message, failed: true });
 	}
 	console.log(JSON.stringify({ event: action === 'add' ? 'whitelist' : 'unwhitelist', name, admin }));
-	return { whitelist: `${action === 'add' ? 'Added' : 'Removed'} ${name}. It applies at the next start (or a redeploy).` };
+	return { whitelist: `${action === 'add' ? 'Added' : 'Removed'} ${name}. ${await applyNow(env)}` };
 }
 
 export const actions: Actions = {

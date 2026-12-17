@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -707,6 +708,18 @@ class ServerTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse([c for c in calls if c["argv"][:2] == ["rclone", "rcat"]])
 
+    def test_whitelist_apply_runs_the_apply_script_on_the_vps(self):
+        result, calls = self.run_server("whitelist", "apply", VPS="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [ssh] = [c for c in calls if c["argv"][0] == "ssh" and "whitelist-apply.sh" in " ".join(c["argv"])]
+        self.assertIn("cd ~/app && bash scripts/whitelist-apply.sh", " ".join(ssh["argv"]))
+
+    def test_whitelist_apply_without_a_vps_does_nothing(self):
+        result, calls = self.run_server("whitelist", "apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("applies at the next start", result.stdout)
+        self.assertFalse([c for c in calls if c["argv"][0] == "ssh"])
+
     DISCORD_IDS = 'DISCORD_APP_ID = "123"            # comment\nDISCORD_GUILD_ID = "456"\n'
 
     def test_discord_commands_are_registered_in_the_guild_with_the_token_kept_out_of_argv(self):
@@ -1199,10 +1212,10 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(self.find(calls, "apply"))
 
     def test_restores_stay_off_github(self):
-        # The workflow offers only start and stop, and runs nothing else.
+        # The workflow offers only start, stop and the whitelist apply, and runs nothing else.
         workflow = (SERVER.parents[1] / ".github/workflows/server.yml").read_text()
-        self.assertIn("options: [start, stop]", workflow)
-        self.assertIn("set -- start vps; else set -- stop;", workflow)
+        self.assertIn("options: [start, stop, whitelist]", workflow)
+        self.assertEqual(re.findall(r"set -- ([a-z ]+) ;;", workflow), ["start vps", "stop", "whitelist apply"])
         for command in ("rollback", "drill", "restore <", "set -- restore", "backups"):
             self.assertNotIn(command, workflow)
 

@@ -118,7 +118,13 @@ Whitelist, ops, griefing and bots.
 
    (`server whitelist remove Name` to remove; `server whitelist` lists everyone.)
 
-2. **Website:** Redeploy if the server is running. Otherwise it applies at the next start.
+2. **Laptop:** If the server is running, apply it now (no restart); otherwise it applies at the next start:
+
+   ```bash
+   server whitelist apply
+   ```
+
+   Faster: approve a `/mc whitelist` request in Discord, or use `/admin`; both apply it by themselves.
 
 Details: [discord-bot.md](discord-bot.md#the-whitelist).
 

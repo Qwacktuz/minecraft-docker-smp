@@ -27,7 +27,7 @@ export function playersOnline(address: string, host: string, port: number): Prom
 export function github(env: GitHubEnv, path: string, init?: RequestInit): Promise<Response>;
 export function recentRuns(env: GitHubEnv, count?: number): Promise<WorkflowRun[]>;
 export function runsInFlight(env: GitHubEnv): Promise<number>;
-export function dispatch(env: GitHubEnv, action: 'start' | 'stop'): Promise<void>;
+export function dispatch(env: GitHubEnv, action: 'start' | 'stop' | 'whitelist'): Promise<void>;
 export function notify(env: { DISCORD_WEBHOOK_URL?: string }, content: string): Promise<void>;
 export interface DiscordMessage {
   content?: string;

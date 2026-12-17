@@ -25,8 +25,9 @@
 #   bin/server watchdog      deploy the idle auto-stop Worker (watchdog/, Cloudflare)
 #   bin/server web           deploy the web app (web/, Cloudflare): status page + admin
 #                            + the Discord bot (docs/discord-bot.md)
-#   bin/server whitelist [list|add <name>|remove <name>]
-#                            the whitelist (whitelist.json in WEB_BUCKET)
+#   bin/server whitelist [list|add <name>|remove <name>|apply]
+#                            the whitelist (whitelist.json in WEB_BUCKET); apply
+#                            puts it into the running game now, without a restart
 #
 # Backups (read-only; they work from the laptop with no VPS):
 #   bin/server backups [--vault]        list the snapshots with their dates and tags
@@ -861,6 +862,7 @@ phase_lines() {
 # MC_OPS. docs/discord-bot.md#the-whitelist.
 whitelist_args() {
   case "${1:-list}" in
+    apply) [[ $# -eq 1 ]] || usage 1 >&2; whitelist_apply; return ;;
     list) [[ $# -le 1 ]] || usage 1 >&2 ;;
     add | remove) [[ $# -eq 2 ]] || die "usage: server whitelist ${1} <name>" ;;
     *) usage 1 >&2 ;;
@@ -881,8 +883,21 @@ whitelist_edit() {
     add | remove)
       names=$(rclone cat "$file" | python3 "$script" "$1" "$2") || die "could not $1 $2"
       printf '%s\n' "$names" | rclone rcat "$file" || die "could not write whitelist.json"
-      say "Saved. It applies at the next start, or now with a redeploy ('server start vps')." ;;
+      say "Saved. It applies at the next start, or now with 'server whitelist apply'." ;;
   esac
+}
+
+# Puts whitelist.json into the running game over RCON (scripts/whitelist-apply.sh).
+# With no VPS there is nothing to do: the next start reads it anyway. The Server
+# workflow runs this for action=whitelist (the Discord bot and /admin).
+whitelist_apply() {
+  if ! vps_exists; then
+    say "No VPS is running; the whitelist applies at the next start."
+    return
+  fi
+  say "Applying the whitelist to the running game..."
+  on vps "bash scripts/whitelist-apply.sh" ||
+    die "could not apply the whitelist (an older deploy without scripts/whitelist-apply.sh needs a redeploy)"
 }
 
 # --- Discord -------------------------------------------------------------------

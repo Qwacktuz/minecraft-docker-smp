@@ -23,6 +23,7 @@ vi.mock('./published', () => ({ getVps: async () => null, getLeaderboard: async 
 vi.mock('./backups', () => ({ getBackups: async () => null }));
 vi.mock('./whitelist', () => ({
 	getWhitelist: async () => calls.whitelist,
+	applyNow: async () => 'It applies at the next start.',
 	changeWhitelist: async (_env: unknown, change: (names: string[]) => string[]) => (calls.whitelist = change(calls.whitelist)),
 	// Mojang's spelling; "Nobody" doesn't exist.
 	minecraftName: async (name: string) => (name.toLowerCase() === 'nobody' ? null : name.toLowerCase() === 'notch' ? 'Notch' : name)

@@ -8,6 +8,9 @@ MC_WHITELIST at every start (docs/discord-bot.md#the-whitelist).
   whitelist.py json <csv>     a comma-separated list -> stdout: whitelist.json
   whitelist.py add <name>     stdin: whitelist.json  -> stdout: with <name>
   whitelist.py remove <name>  stdin: whitelist.json  -> stdout: without <name>
+  whitelist.py changes <file> stdin: whitelist.json; <file>: the game's own
+                              whitelist.json -> stdout: "add <name>" and
+                              "remove <name>" lines (scripts/whitelist-apply.sh)
 
 Every mode refuses (exit 1) a name that isn't a Minecraft name, and a list that
 would be empty: the game must never start with an empty enforced whitelist.
@@ -61,6 +64,17 @@ def main(argv, stdin):
         if rest[0].lower() not in {n.lower() for n in names}:
             raise Invalid(f"{rest[0]} is not on the whitelist")
         return json.dumps(check([n for n in names if n.lower() != rest[0].lower()]))
+    if mode == "changes" and len(rest) == 1:
+        wanted = check(read(stdin))
+        try:
+            game = [entry["name"] for entry in json.loads(open(rest[0]).read())]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise Invalid(f"could not read the game's whitelist {rest[0]}: {e}") from None
+        have = {n.lower() for n in game}
+        want = {n.lower() for n in wanted}
+        lines = [f"add {n}" for n in wanted if n.lower() not in have]
+        lines += [f"remove {n}" for n in game if n.lower() not in want]
+        return "\n".join(lines)
     raise Invalid(__doc__.split("\n\n")[1])
 
 

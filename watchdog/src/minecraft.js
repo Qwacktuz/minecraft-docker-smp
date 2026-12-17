@@ -83,9 +83,9 @@ export async function runsInFlight(env) {
   return (await recentRuns(env)).filter((run) => run.status !== "completed").length;
 }
 
-/** Starts the Server workflow on main with action=start|stop. */
+/** Starts the Server workflow on main with action=start|stop|whitelist. */
 export async function dispatch(env, action) {
-  if (action !== "start" && action !== "stop") throw new Error(`unknown action: ${action}`);
+  if (!["start", "stop", "whitelist"].includes(action)) throw new Error(`unknown action: ${action}`);
   const response = await github(env, `/actions/workflows/${env.WORKFLOW}/dispatches`, {
     method: "POST",
     headers: { "content-type": "application/json" },

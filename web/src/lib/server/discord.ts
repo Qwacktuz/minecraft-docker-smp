@@ -36,7 +36,7 @@ import { getBackups } from './backups';
 import type { Env } from './env';
 import { getLeaderboard, getVps } from './published';
 import { getStatusAndAddress } from './status';
-import { changeWhitelist, getWhitelist, minecraftName } from './whitelist';
+import { applyNow, changeWhitelist, getWhitelist, minecraftName } from './whitelist';
 
 type Later = (work: Promise<unknown>) => void;
 
@@ -134,7 +134,7 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 			return deferred(interaction, later, async () => {
 				await changeWhitelist(env, (names) => remove(names, name));
 				console.log(JSON.stringify({ event: 'unwhitelist', name, discord_user: member!.user.username }));
-				return `🚫 **${plain(name)}** is off the whitelist (by <@${member!.user.id}>). It applies at the next start.`;
+				return `🚫 **${plain(name)}** is off the whitelist (by <@${member!.user.id}>). ${await applyNow(env)}`;
 			});
 		}
 		case 'stop':
@@ -178,7 +178,7 @@ function whitelistDecision(env: Env, interaction: Interaction, later: Later, dec
 				await changeWhitelist(env, (names) => add(names, name));
 				console.log(JSON.stringify({ event: 'whitelist', name, discord_user: admin.username }));
 				await editInteraction(application_id, token, '@original', {
-					content: `✅ **${plain(name)}** is whitelisted (approved by <@${admin.id}>). It applies at the next start.`,
+					content: `✅ **${plain(name)}** is whitelisted (approved by <@${admin.id}>). ${await applyNow(env)}`,
 					components: []
 				});
 			} catch (e) {

@@ -9,7 +9,7 @@ export interface Step {
 
 export interface Run {
 	id: number;
-	/** "start" or "stop", from the run's title ("bin/server stop"), or null. */
+	/** "start", "stop" or "whitelist", from the run's title ("Server stop"), or null. */
 	action: string | null;
 	status: string;
 	conclusion: string | null;
@@ -25,7 +25,7 @@ interface Job {
 }
 
 export function toRun(run: WorkflowRun, jobs?: Job[]): Run {
-	const action = /\b(start|stop)\b/.exec(run.display_title)?.[1] ?? null;
+	const action = /\b(start|stop|whitelist)\b/.exec(run.display_title)?.[1] ?? null;
 	return {
 		id: run.id,
 		action,

@@ -17,8 +17,11 @@
   read from `secrets/app.enc.env`. A deploy stops if `whitelist.json` is
   missing or bad. Ops stay in `MC_OPS`.
 - `/mc whitelist <name>` lets anyone ask; admins press Approve or Deny.
-  `/mc unwhitelist <name>` is for admins. `/admin` can add and remove too. Changes
-  apply at the next start.
+  `/mc unwhitelist <name>` is for admins. `/admin` can add and remove too.
+- While the server runs, those changes reach the game within about a minute,
+  without a restart: a new `whitelist` action in the Server workflow runs
+  `scripts/whitelist-apply.sh` (RCON `whitelist add/remove`). On the laptop:
+  `server whitelist apply`.
 
 ## Unreleased: a minimal vault (2026-12-17)
 

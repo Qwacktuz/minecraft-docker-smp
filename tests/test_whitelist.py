@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 import subprocess
 import sys
 import unittest
@@ -36,6 +38,15 @@ class WhitelistTest(unittest.TestCase):
     def test_removing_someone_not_on_it_is_an_error(self):
         with self.assertRaises(whitelist.Invalid):
             whitelist.main(["remove", "Notch"], '["Alex", "Steve"]')
+
+    def test_changes_against_the_games_whitelist(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as game:
+            json.dump([{"uuid": "1", "name": "alex"}, {"uuid": "2", "name": "Griefer"}], game)
+        self.addCleanup(os.unlink, game.name)
+        self.assertEqual(whitelist.main(["changes", game.name], '["Alex", "Notch"]'), "add Notch\nremove Griefer")
+        self.assertEqual(whitelist.main(["changes", game.name], '["alex", "Griefer"]'), "")
+        with self.assertRaises(whitelist.Invalid):
+            whitelist.main(["changes", game.name + ".missing"], '["Alex"]')
 
     def test_the_web_app_checks_names_the_same_way(self):
         # web/src/lib/whitelist.ts edits the same file from the Worker.

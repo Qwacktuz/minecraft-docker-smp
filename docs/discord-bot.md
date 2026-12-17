@@ -118,6 +118,15 @@ The whitelist is `whitelist.json` in the private web bucket (`WEB_BUCKET`,
 - **How it reaches the game:** at every start or redeploy, `scripts/deploy.sh`
   hands it to the game as `MC_WHITELIST`. compose.yml's `SYNCHRONIZE` makes the
   game's whitelist match it.
+- **While the server runs**, a change from the bot or `/admin` also starts the
+  Server workflow with `action=whitelist`. It runs `scripts/whitelist-apply.sh`
+  on the VPS, which sends `whitelist add/remove` over RCON for each difference
+  (no restart) and updates `.env`. That takes about a minute; the reply says
+  whether it happened. It's skipped while another start or stop is queued or
+  running, because GitHub cancels a waiting run of the same group, and that
+  could be a start. A running start reads the new list anyway.
+- **One gap:** if the game's container restarts by itself (a crash), it uses the
+  list from the last deploy until the next start or `server whitelist apply`.
 - **Ops stay in `MC_OPS`** in `secrets/app.enc.env`: making someone op still needs the laptop.
 
 It isn't in git: the repository is public, and the list doesn't need encrypting
@@ -138,8 +147,8 @@ Commands:
 - `server whitelist`: list the names.
 - `server whitelist add <name>`: add a player.
 - `server whitelist remove <name>`: remove a player.
-
-A change applies at the next start, or right away with a redeploy (`server start vps` while it runs).
+- `server whitelist apply`: put the list into the running game now (it does
+  nothing when no VPS runs). The laptop commands don't do this by themselves.
 
 ## Working on it
 
