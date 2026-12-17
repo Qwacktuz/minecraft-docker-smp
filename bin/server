@@ -647,6 +647,29 @@ web_deploy() {
   wrangler r2 bucket info mc-smp-web >/dev/null 2>&1 || wrangler r2 bucket create mc-smp-web
   wrangler deploy
   printf '%s' "$WEB_GITHUB_TOKEN" | wrangler secret put GITHUB_TOKEN
+  discord_register
+}
+
+# Registers the Discord bot's /mc command (web/src/lib/discord-commands.json) in
+# the SMP's guild, when DISCORD_BOT_TOKEN is in secrets/infra.enc.env and
+# web/wrangler.toml has DISCORD_APP_ID and DISCORD_GUILD_ID. Guild commands
+# update at once; a PUT replaces the whole set. The token goes to curl in a
+# config file, never in its arguments. docs/discord-bot.md.
+# shellcheck disable=SC2154 # DISCORD_BOT_TOKEN comes from sops exec-env
+discord_register() {
+  [[ -n "${DISCORD_BOT_TOKEN:-}" ]] || return 0
+  local app guild
+  app=$(sed -nE 's/^DISCORD_APP_ID = "([0-9]*)".*/\1/p' "$ROOT/web/wrangler.toml")
+  guild=$(sed -nE 's/^DISCORD_GUILD_ID = "([0-9]*)".*/\1/p' "$ROOT/web/wrangler.toml")
+  [[ -n "$app" && -n "$guild" ]] ||
+    die "set DISCORD_APP_ID and DISCORD_GUILD_ID in web/wrangler.toml first (docs/discord-bot.md)"
+  [[ "$DISCORD_BOT_TOKEN" =~ ^[A-Za-z0-9._-]+$ ]] || die "DISCORD_BOT_TOKEN does not look like a bot token"
+  say "Registering the Discord bot's /mc command..."
+  curl -fsS -m 20 -X PUT -H 'content-type: application/json' \
+    --data-binary @"$ROOT/web/src/lib/discord-commands.json" \
+    -K <(printf 'header = "authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN") \
+    "https://discord.com/api/v10/applications/$app/guilds/$guild/commands" >/dev/null ||
+    die "registering the Discord commands failed"
 }
 
 # --- Staging (docs/performance.md) ---------------------------------------------
@@ -1183,6 +1206,7 @@ case "${1:-} ${2:-}" in
   "_notify "*) discord_post "$2" ;;
   "_watchdog-deploy "*) watchdog_deploy ;;
   "_web-deploy "*) web_deploy ;;
+  "_discord-register "*) discord_register ;;
   "_restic "*) shift; restic "$@" ;;
   "_base-image "*) base_image_id ;;
   "_base-image-age "*) base_image_age ;;

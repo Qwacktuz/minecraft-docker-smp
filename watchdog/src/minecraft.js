@@ -107,3 +107,28 @@ export async function notify(env, content) {
   });
   if (!response.ok) throw new Error(`Discord webhook failed: ${response.status}`);
 }
+
+// Discord interaction webhooks: the bot's replies (web/src/routes/discord/).
+// The interaction's token is the credential, valid for 15 minutes; no bot token.
+const DISCORD_API = "https://discord.com/api/v10";
+
+async function interactionRequest(method, path, body) {
+  const response = await fetch(`${DISCORD_API}${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...body }),
+  });
+  if (!response.ok) throw new Error(`Discord ${method} failed: ${response.status} ${await response.text()}`);
+  return response;
+}
+
+/** Edits a reply: "@original", or a follow-up's message id. Mentions are off. */
+export async function editInteraction(applicationId, token, message, body) {
+  await interactionRequest("PATCH", `/webhooks/${applicationId}/${token}/messages/${message}`, body);
+}
+
+/** Posts a follow-up message and returns its id (for editInteraction). */
+export async function followUp(applicationId, token, body) {
+  const response = await interactionRequest("POST", `/webhooks/${applicationId}/${token}?wait=true`, body);
+  return (await response.json()).id;
+}

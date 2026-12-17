@@ -207,6 +207,11 @@ class ServerTests(unittest.TestCase):
             '\\"backups\\": \\"${BACKUPS:-}\\"}" >> "$MOCK_LOG"\n'
             '[ "${DEPLOY_FAIL:-}" = 1 ] && exit 1\n'
             'mkdir -p data/minecraft/world && touch data/minecraft/world/level.dat\n')
+        web_toml = flags.pop("WEB_TOML", None)  # web/wrangler.toml, for the Discord bot's setup
+        if web_toml is not None:
+            (root / "web/src/lib").mkdir(parents=True)
+            (root / "web/wrangler.toml").write_text(web_toml)
+            shutil.copy(SERVER.parents[1] / "web/src/lib/discord-commands.json", root / "web/src/lib")
         mocks = root / "mocks"
         mocks.mkdir()
         for name in ("tofu", "docker", "ssh", "git", "tailscale", "sops", "sleep", "curl", "rclone", "restic"):
@@ -223,7 +228,7 @@ class ServerTests(unittest.TestCase):
                          "RESTIC_SOURCE", "VAULT_BUCKET", "R2_ENDPOINT", "STAGING", "PHASE_LOG",
                          "GITHUB_STEP_SUMMARY", "TF_VAR_staging", "TF_VAR_server_name",
                          "TF_VAR_staging_ssh_public_key", "TF_VAR_server_image", "TF_VAR_baked",
-                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT"):
+                         "MC_BASE_IMAGE", "BASE_IMAGE_AGE", "WEB_BUCKET", "PUBLIC_WORLD_BUCKET", "VAULT_KEEP", "VAULT_LOCK_DAYS", "BASE_MAX_DAYS", "TS_IP", "CLOUD_INIT_EXIT", "DISCORD_BOT_TOKEN"):
             env.pop(variable, None)
         env["STAGING_KEY"] = str(root / "staging-key/id_ed25519")
         env.update({key: value for key, value in flags.items()})
@@ -659,6 +664,28 @@ class ServerTests(unittest.TestCase):
         for post in posts:
             self.assertNotIn("webhook-token", " ".join(post["argv"]))  # only in curl's config file
         return [json.loads(p["stdin"])["content"] for p in posts]
+
+    DISCORD_IDS = 'DISCORD_APP_ID = "123"            # comment\nDISCORD_GUILD_ID = "456"\n'
+
+    def test_discord_commands_are_registered_in_the_guild_with_the_token_kept_out_of_argv(self):
+        result, calls = self.run_server("_discord-register", WEB_TOML=self.DISCORD_IDS,
+                                        DISCORD_BOT_TOKEN="bot.token-secret")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [put] = [c for c in calls if c["argv"][0] == "curl"]
+        argv = " ".join(put["argv"])
+        self.assertIn("https://discord.com/api/v10/applications/123/guilds/456/commands", argv)
+        self.assertIn("-X PUT", argv)
+        self.assertIn("discord-commands.json", argv)
+        self.assertNotIn("bot.token-secret", argv)  # only in curl's config file
+
+    def test_discord_commands_need_the_ids_and_are_skipped_without_a_token(self):
+        result, calls = self.run_server("_discord-register", WEB_TOML='DISCORD_APP_ID = ""\nDISCORD_GUILD_ID = ""\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c for c in calls if c["argv"][0] == "curl"], [])
+        result, _ = self.run_server("_discord-register", WEB_TOML='DISCORD_APP_ID = ""\nDISCORD_GUILD_ID = ""\n',
+                                    DISCORD_BOT_TOKEN="t")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DISCORD_APP_ID", result.stderr)
 
     def test_start_vps_posts_to_discord(self):
         result, calls = self.run_server("start", "vps", DISCORD="1")

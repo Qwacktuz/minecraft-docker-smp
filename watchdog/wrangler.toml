@@ -27,5 +27,15 @@ id = "e69bbe1c5a8644db8c9688db1f3defb5"
 binding = "WEB"
 bucket_name = "mc-smp-web"
 
+# RunProgress (src/progress-do.js): the Discord bot's run-progress timer. The web
+# app binds it with script_name = "mc-idle-watchdog", so deploy this Worker first.
+[[durable_objects.bindings]]
+name = "PROGRESS"
+class_name = "RunProgress"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RunProgress"]
+
 [observability]
 enabled = true

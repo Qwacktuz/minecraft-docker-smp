@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: a Discord bot (2026-12-17)
+
+- `/mc status`, `/mc top [board]`, `/mc start`, `/mc stop` and `/mc backups` in
+  the SMP's Discord server, served by the web Worker at `smp.cactuz.dev/discord`
+  (Discord's signed interactions; no always-on bot). Everyone may check;
+  a starter role may start; only admins may stop, after a confirmation.
+- The reply to a start or stop follows the GitHub run step by step. A new
+  Durable Object in the watchdog Worker (`RunProgress`) does the following,
+  because a Worker can't keep working long after it answers.
+  Deploy order: `server watchdog`, then `server web`.
+- `server web` registers the command when `DISCORD_BOT_TOKEN` is in
+  `secrets/infra.enc.env`. Setup: [docs/discord-bot.md](docs/discord-bot.md).
 
 ## Unreleased: a minimal vault (2026-12-17)
 

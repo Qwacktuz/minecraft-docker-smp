@@ -20,6 +20,14 @@ MAP_URL = "https://world.cactuz.dev/map/index.html"
 # Cloudflare Access in front of /admin (docs/web.md). Both are public values.
 ACCESS_TEAM_DOMAIN = "cactuz.cloudflareaccess.com"
 ACCESS_AUD = "0ab0f239fdb291bc56c9b2c29416eef1730d15f67314a7469adbb4a19d2b2ad7"
+# The Discord bot (docs/discord-bot.md), all public values. The bot answers 404
+# until DISCORD_PUBLIC_KEY is set. A role id left as "" gives that role nothing:
+# then only members with the Administrator permission can start, stop and see backups.
+DISCORD_APP_ID = ""                    # Developer Portal → General Information → Application ID
+DISCORD_PUBLIC_KEY = ""                # ... → Public Key
+DISCORD_GUILD_ID = ""                  # the SMP's Discord server (right-click it → Copy Server ID)
+DISCORD_STARTER_ROLE_ID = ""           # may /mc start and /mc backups
+DISCORD_ADMIN_ROLE_ID = ""             # may also /mc stop (besides Administrators)
 
 # Each server type's price per hour in euros, from the Hetzner console (a
 # server's Rescale page lists them), for the admin page's cost estimate: the
@@ -44,6 +52,14 @@ id = "e69bbe1c5a8644db8c9688db1f3defb5"
 [[r2_buckets]]
 binding = "WEB"
 bucket_name = "mc-smp-web"
+
+# The watchdog's RunProgress Durable Object (watchdog/src/progress-do.js), which
+# keeps the Discord bot's start/stop replies up to date. `server watchdog` must
+# have deployed it before `server web`.
+[[durable_objects.bindings]]
+name = "PROGRESS"
+class_name = "RunProgress"
+script_name = "mc-idle-watchdog"
 
 [observability]
 enabled = true

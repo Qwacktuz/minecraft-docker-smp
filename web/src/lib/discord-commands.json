@@ -1,0 +1,36 @@
+[
+	{
+		"name": "mc",
+		"description": "The Minecraft server",
+		"type": 1,
+		"contexts": [0],
+		"options": [
+			{ "type": 1, "name": "status", "description": "Is the server up, and who's online?" },
+			{
+				"type": 1,
+				"name": "top",
+				"description": "A leaderboard (top 10)",
+				"options": [
+					{
+						"type": 3,
+						"name": "board",
+						"description": "Which board (default: playtime)",
+						"required": false,
+						"choices": [
+							{ "name": "Playtime", "value": "play_hours" },
+							{ "name": "Distance travelled", "value": "distance_km" },
+							{ "name": "Flown with elytra", "value": "elytra_km" },
+							{ "name": "Blocks placed", "value": "placed" },
+							{ "name": "Blocks mined", "value": "mined" },
+							{ "name": "Mobs killed", "value": "mob_kills" },
+							{ "name": "Deaths", "value": "deaths" }
+						]
+					}
+				]
+			},
+			{ "type": 1, "name": "start", "description": "Start the server (starter role)" },
+			{ "type": 1, "name": "stop", "description": "Back up and stop the server (admins)" },
+			{ "type": 1, "name": "backups", "description": "The newest backups (starter role)" }
+		]
+	}
+]
