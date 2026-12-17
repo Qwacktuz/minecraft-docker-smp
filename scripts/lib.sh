@@ -80,7 +80,8 @@ r2_rclone() {
 # where scripts/publish-map.sh publishes them in PUBLIC_WORLD_BUCKET.
 MAP_WEB=data/minecraft/bluemap/web
 MAP_PREFIX=map
-# The same files as one tar, next to map/: one download instead of ~20,000.
+# No longer published (it doubled the map's storage); publish-map.sh deletes
+# a leftover one.
 MAP_ARCHIVE=map-state.tar
 
 # Gives the world files back to the game's user (uid 1000). Only files someone

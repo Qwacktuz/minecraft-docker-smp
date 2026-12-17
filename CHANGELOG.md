@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: no more map archive (2026-12-17)
+
+- `publish-map.sh` no longer uploads `map-state.tar`, a second copy of the map
+  (about 1.7 GB) that pushed R2 storage past its free 10 GB. It deletes a
+  leftover one at the next stop. `deploy.sh` pulls the map file by file again,
+  which makes a start about 35 s slower on a VPS.
+
 ## Unreleased: update and Cloudflare docs (2026-11-22)
 
 - [docs/updates.md](docs/updates.md): adding and removing a mod, the weekly

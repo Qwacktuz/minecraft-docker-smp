@@ -111,6 +111,12 @@ pull, and from `start_interval`. The map pull was then the longest phase:
 
 ### The map as one archive
 
+> **Removed on 2026-12-17.** The archive was a second copy of the map
+> (about 1.7 GB) in the public bucket, which pushed R2 storage over its free
+> 10 GB. Starts pull the files one by one again (about 51 s on a VPS instead of
+> 17 s), and `publish-map.sh` deletes a leftover `map-state.tar`. What follows
+> is kept as the record of the measurement.
+
 `publish-map.sh` now also uploads the same files as one `map-state.tar` (not
 compressed again: the tiles are .gz already). `deploy.sh` downloads and
 unpacks it, and falls back to the file-by-file pull when there is none or it
