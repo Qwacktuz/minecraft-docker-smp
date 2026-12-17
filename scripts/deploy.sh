@@ -8,7 +8,7 @@ SERVICE=minecraft-service
 # shellcheck source=lib.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 ENV_FILE=$(mktemp "$APP_DIR/.env.XXXXXX")
-trap 'rm -f -- "$ENV_FILE"' EXIT
+trap 'rm -f -- "$ENV_FILE" "$ENV_FILE.new"' EXIT
 
 phase decrypt
 echo "Preparing runtime configuration..."
@@ -23,6 +23,32 @@ fi
 case "$(docker info --format '{{.Architecture}}')" in
   aarch64 | arm64) printf 'USE_MEOWICE_FLAGS=false\nUSE_AIKAR_FLAGS=true\n' >> "$ENV_FILE" ;;
 esac
+
+# The whitelist lives in WEB_BUCKET as whitelist.json, where the Discord bot,
+# /admin and `bin/server whitelist` edit it (docs/discord-bot.md#the-whitelist).
+# It replaces MC_WHITELIST here; compose.yml's SYNCHRONIZE then makes the game's
+# whitelist match it. Until whitelist.json exists, MC_WHITELIST from the secrets
+# stays. A whitelist.json that can't be read or is empty stops the deploy: the
+# game never starts with the wrong whitelist.
+# shellcheck disable=SC1090
+web_bucket=$(set -a; . "$ENV_FILE"; echo "${WEB_BUCKET:-}")
+if [[ -n "$web_bucket" ]]; then
+  phase whitelist
+  listing=$(R2_ENV=$ENV_FILE r2_rclone "$(id -u):$(id -g)" - lsf --files-only --include /whitelist.json "r2:$web_bucket") ||
+    { echo "ERROR: Could not look for whitelist.json in $web_bucket." >&2; exit 1; }
+  if grep -Fxq whitelist.json <<< "$listing"; then
+    names=$(R2_ENV=$ENV_FILE r2_rclone "$(id -u):$(id -g)" - cat "r2:$web_bucket/whitelist.json" |
+      python3 "$(dirname -- "${BASH_SOURCE[0]}")/whitelist.py" csv) ||
+      { echo "ERROR: Could not read whitelist.json from $web_bucket." >&2; exit 1; }
+    grep -v '^MC_WHITELIST=' "$ENV_FILE" > "$ENV_FILE.new" || true
+    echo "MC_WHITELIST=$names" >> "$ENV_FILE.new"
+    mv -f -- "$ENV_FILE.new" "$ENV_FILE"
+    echo "Whitelist: $(tr ',' '\n' <<< "$names" | wc -l | tr -d ' ') players from whitelist.json."
+  else
+    echo "Whitelist: MC_WHITELIST from the secrets (no whitelist.json in $web_bucket yet)."
+  fi
+  phase
+fi
 
 # Only the VPS backs up (BACKUPS=1). Anywhere else the world is a read-only
 # copy: the backup service stays off, so nothing is ever written to R2.

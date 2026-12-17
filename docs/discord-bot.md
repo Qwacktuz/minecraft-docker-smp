@@ -101,6 +101,43 @@ run `server web` again. The `/mc top` board choices must match
 To turn the bot off, clear the **Interactions Endpoint URL**. Alternatively, set
 `DISCORD_PUBLIC_KEY = ""` and run `server web`; the endpoint then answers 404.
 
+## The whitelist
+
+The whitelist is `whitelist.json` in the private web bucket (`WEB_BUCKET`,
+`mc-smp-web`), a JSON list of names such as `["Alex", "Steve"]`.
+
+- **Who edits it:** `server whitelist add|remove <name>` on the laptop.
+- **How it reaches the game:** at every start or redeploy, `scripts/deploy.sh`
+  hands it to the game as `MC_WHITELIST`. compose.yml's `SYNCHRONIZE` makes the
+  game's whitelist match it.
+- **Ops stay in `MC_OPS`** in `secrets/app.enc.env`: making someone op still needs the laptop.
+
+It isn't in git: the repository is public, and the list doesn't need encrypting
+(the names already show on the status page and the leaderboard). The Worker
+never sees `app.enc.env`.
+
+**Safety.** If `whitelist.json` exists but can't be read, isn't a list of valid
+Minecraft names, or is empty, the deploy stops before touching the game.
+
+**The move from `MC_WHITELIST`.** Until `whitelist.json` exists, the deploy
+keeps using `MC_WHITELIST` from the secrets. Move it over once:
+
+```bash
+server whitelist seed
+```
+
+```bash
+server whitelist
+```
+
+The second command lists the names. Commands:
+
+- `server whitelist`: list the names.
+- `server whitelist add <name>`: add a player.
+- `server whitelist remove <name>`: remove a player.
+
+A change applies at the next start, or right away with a redeploy (`server start vps` while it runs).
+
 ## Working on it
 
 `npm test` in `web/` covers the signature check, the permission rules

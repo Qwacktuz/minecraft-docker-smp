@@ -53,16 +53,17 @@ world_snapshot() {
 }
 
 # r2_rclone <user> <mount> <rclone args...>: runs rclone with the remote "r2:"
-# set to R2, using the backup bucket's keys from ./.env (they can also write the
-# public world bucket and WEB_BUCKET). <user> is a docker --user value or "root"; <mount> is a
-# docker -v value (e.g. "$PWD/x:/work:ro"). Keys are passed by name (-e NAME),
-# so they never appear in process lists.
+# set to R2, using the backup bucket's keys from ./.env, or from $R2_ENV when
+# set (deploy.sh, before the new .env is in place). They can also write the
+# public world bucket and WEB_BUCKET. <user> is a docker --user value or "root";
+# <mount> is a docker -v value (e.g. "$PWD/x:/work:ro"), or - for none. Keys
+# are passed by name (-e NAME), so they never appear in process lists.
 r2_rclone() {
   local user=$1 mount=$2
   shift 2
   (set -a
-   # shellcheck disable=SC1091
-   . ./.env
+   # shellcheck disable=SC1090,SC1091
+   . "${R2_ENV:-./.env}"
    set +a
    # No config file: the remote is all environment, and /dev/null keeps rclone
    # from printing a notice about the missing default one.
@@ -70,9 +71,10 @@ r2_rclone() {
    export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
    export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
    export RCLONE_CONFIG_R2_ENDPOINT="$R2_ENDPOINT" RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
-   local as=()
+   local as=() volume=()
    [[ "$user" == root ]] || as=(--user "$user")
-   docker run --rm "${as[@]}" -v "$mount" \
+   [[ "$mount" == - ]] || volume=(-v "$mount")
+   docker run --rm "${as[@]}" "${volume[@]}" \
      -e RCLONE_CONFIG -e RCLONE_CONFIG_R2_TYPE -e RCLONE_CONFIG_R2_PROVIDER -e RCLONE_CONFIG_R2_ACCESS_KEY_ID \
      -e RCLONE_CONFIG_R2_SECRET_ACCESS_KEY -e RCLONE_CONFIG_R2_ENDPOINT -e RCLONE_CONFIG_R2_NO_CHECK_BUCKET \
      "$RCLONE_IMAGE" "$@")

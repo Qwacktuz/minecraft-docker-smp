@@ -25,8 +25,11 @@ if name == "sops":
         print("DUMMY=fixture")
         print("R2_ENDPOINT=https://r2.invalid\nR2_BUCKET_NAME=b\nRESTIC_PASSWORD=p")
         print("R2_ACCESS_KEY_ID=k\nR2_SECRET_ACCESS_KEY=s")
+        print("MC_WHITELIST=FromSops")
         if os.environ.get("MOCK_PUBLIC"):
             print("PUBLIC_WORLD_BUCKET=pub")
+        if os.environ.get("MOCK_WEB"):
+            print("WEB_BUCKET=web")
     sys.exit(1 if stage == "decrypt" else 0)
 if name == "docker":
     if "--env-file" in args:
@@ -53,6 +56,16 @@ if name == "docker":
     if "restore" in args:  # restic restore writes the world into data/minecraft
         Path("data/minecraft/world").mkdir(parents=True, exist_ok=True)
         Path("data/minecraft/world/level.dat").touch()
+    if "lsf" in args and "r2:web" in args:  # rclone: is there a whitelist.json?
+        assert "RCLONE_CONFIG_R2_ACCESS_KEY_ID" in os.environ and "-v" not in args
+        if stage == "lsf":
+            sys.exit(1)
+        if "MOCK_WHITELIST" in os.environ:
+            print("whitelist.json")
+    if "cat" in args and "r2:web/whitelist.json" in args:
+        if stage == "cat":
+            sys.exit(1)
+        print(os.environ["MOCK_WHITELIST"])
     if args[:1] == ["info"]:
         print("aarch64" if stage == "arm64" else "x86_64")
     if "snapshots" in args:
@@ -82,7 +95,7 @@ class DeployTests(unittest.TestCase):
         env = dict(os.environ, APP_DIR=str(root), FAIL_STAGE=stage,
                    MOCK_LOG=str(log),
                    PATH=f"{binary}:{os.environ['PATH']}", **extra)
-        for key in ("RESTORE", "NEW_WORLD", "BACKUPS", "RESTIC_SOURCE", "MOCK_PUBLIC", "MOCK_ARCHIVE", "RCLONE_LOG", "PHASE_LOG", "GITHUB_STEP_SUMMARY"):
+        for key in ("RESTORE", "NEW_WORLD", "BACKUPS", "RESTIC_SOURCE", "MOCK_PUBLIC", "MOCK_WEB", "MOCK_WHITELIST", "MOCK_ARCHIVE", "RCLONE_LOG", "PHASE_LOG", "GITHUB_STEP_SUMMARY"):
             if key not in extra:
                 env.pop(key, None)
         result = subprocess.run(["bash", str(DEPLOY)], env=env,
@@ -166,6 +179,36 @@ class DeployTests(unittest.TestCase):
         for line in timings.read_text().splitlines():
             self.assertRegex(line, r"^[a-z-]+ \d+$")
         self.assertRegex(result.stdout, r"(?m)^--- compose-up \d+s$")
+
+    def env_line(self, root, key):
+        return next((line for line in (root / ".env").read_text().splitlines() if line.startswith(key + "=")), None)
+
+    def test_the_whitelist_comes_from_whitelist_json_in_the_web_bucket(self):
+        root, result, calls = self.run_deploy(MOCK_WEB="1", MOCK_WHITELIST='["steve", "Alex"]')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.env_line(root, "MC_WHITELIST"), "MC_WHITELIST=Alex,steve")
+        self.assertEqual((root / ".env").read_text().count("MC_WHITELIST="), 1)
+        self.assertIn("Whitelist: 2 players from whitelist.json.", result.stdout)
+        # Read before the game is touched.
+        index = lambda match: next(i for i, call in enumerate(calls) if match(call))
+        self.assertLess(index(lambda call: "r2:web/whitelist.json" in call), index(lambda call: "up" in call))
+
+    def test_without_whitelist_json_the_secrets_whitelist_stays(self):
+        for extra in ({"MOCK_WEB": "1"}, {}):
+            with self.subTest(**extra):
+                root, result, calls = self.run_deploy(**extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.env_line(root, "MC_WHITELIST"), "MC_WHITELIST=FromSops")
+                self.assertFalse(any("cat" in call for call in calls))
+
+    def test_an_unreadable_or_bad_whitelist_stops_the_deploy(self):
+        for stage, whitelist in (("lsf", '["Alex"]'), ("cat", '["Alex"]'), ("", "[]"), ("", '["not a name"]')):
+            with self.subTest(stage=stage, whitelist=whitelist):
+                root, result, calls = self.run_deploy(stage, MOCK_WEB="1", MOCK_WHITELIST=whitelist)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("whitelist.json", result.stderr)
+                self.assertEqual((root / ".env").read_text(), "OLD=preserved\n")
+                self.assertFalse(any("up" in call or "exec" in call for call in calls))
 
     def test_owner_fix_changes_only_files_with_another_owner(self):
         _, result, calls = self.run_deploy(RESTORE="latest")
