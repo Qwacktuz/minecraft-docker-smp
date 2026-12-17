@@ -69,14 +69,14 @@ services:
       MODRINTH_PROJECTS: |
         datapack:skull-portable:iVVgIoCY # 1.3.4-mc26.3
 
-        fabric-api:Zns5SSRA # 0.166.2+26.3
-        fabric-language-kotlin:SKW1BTL3 # 1.14.2+kotlin.2.4.21
+        fabric-api:wlxCP3za # 0.169.4+26.3
+        fabric-language-kotlin:5gm6MHc3 # 1.14.4+kotlin.2.5.0
 
         asynclogger:3Klv7aWV # 2.2.3+26.1.2-fabric (works on the server)
-        spark:e3hsPc1o # 1.10.187-fabric
+        spark:9no1HuPN # 1.10.199-fabric
         krypton:UugdIYJw # 0.3.2
         ferrite-core:d5ddUdiB # 9.0.0-fabric
-        lithium:Lal8mJGR # mc26.3-0.26.4-fabric
+        lithium:W9og9eYF # mc26.3-0.26.6-fabric
         scalablelux:Rk0njkTn # 0.3.0-alpha.0.7+26.3 [alpha]
         c2me-fabric:uJXIGMNg # 0.4.2-alpha.0.126+26.3 [alpha]
         servercore:YNdFPSov # 1.5.21+26.3
@@ -86,30 +86,30 @@ services:
         forge-config-api-port:JpKvrr9J # 26.3.1 (needed by get-it-together-drops)
         lmd:a3ISt6Ob # 1.26.11.1
         almanac:mSuvUaBg # 1.26.11.1 (needed by lmd)
-        modernfix-mvus:pa9cAfYg # 5.27.20-build.2
+        modernfix-mvus:SNAb2xVu # 5.27.21-build.2
 
         bookshelf-inspector:ShIoLf04 # 2.4+26.3
-        cloth-config:x10ElkQ0 # 26.3.161+fabric (needed by bookshelf-inspector)
-        modmenu:Gu63yAGP # 21.0.2 (needed by bookshelf-inspector)
+        cloth-config:vlfDgGDj # 26.3.172+fabric (needed by bookshelf-inspector)
+        modmenu:l3vdx2pJ # 21.0.3 (needed by bookshelf-inspector)
         placeholder-api:lXytLqWj # 3.2.0+26.3 (needed by modmenu)
         syncmatica:uT7TJ2Wp # 0.3.20
-        servux:azA4UG3T # 0.12.2
+        servux:ugTgbDlF # 0.12.3
         carpet:yt9oDFOj # 26.3
-        carpet-tis-addition:eLuQcDxh # v1.84.0-mc26.3
+        carpet-tis-addition:3SJ42ch0 # v1.85.1-mc26.3
         gca:8yK6Cys7 # v2.12.10+build.105
         no-chat-reports:e3GIS0Ep # Fabric-MC26.3-v2.21.3
         # No chunky: pre-generated chunks are exactly what pruning deletes (docs/pruning.md).
         packet-fixer:dTKbGYbb # 3.3.6
         luckperms:DzQPkkXY # v5.5.85-fabric
-        bluemap:SX74rxzP # 5.29-fabric
-        vanish:KgeCcJWw # 1.6.16+26.3
+        bluemap:a0AceKdM # 5.30-fabric
+        vanish:CKL18gup # 1.6.17+26.3
         ledger:pxv5cN0d # 1.3.25
         # Replaces zfastnoise: it refuses to load beside AntiXray (docs/antixray.md).
         anti-xray:AU5FnTTj # fabric-1.4.17+26.3
-        simple-voice-chat:x9jLR94Q # fabric-2.6.27+26.3 [beta]
+        simple-voice-chat:6mgv79ZZ # fabric-2.6.28+26.3 [beta]
         webcam-mod:SOF9XznV # fabric-4.4.1-26.3
         appleskin:PHjDtQay # 3.0.10+mc26.3
-        armor-stands:hEN85qop # 3.0.4+26.3-fabric
+        armor-stands:nxMCUetq # 3.0.6+26.3-fabric
 
       RCON_CMDS_STARTUP: |-
         gamerule players_sleeping_percentage 0
