@@ -2,7 +2,7 @@
 // and changed with a conditional put, so two edits at once can't lose one.
 // scripts/deploy.sh hands it to the game at every start.
 import { dispatch, runsInFlight } from '../../../../watchdog/src/minecraft.js';
-import { check, WhitelistError } from '../whitelist';
+import { check, checkRequests, WhitelistError, type WhitelistRequest } from '../whitelist';
 import type { Env } from './env';
 import { getStatus } from './status';
 
@@ -33,6 +33,39 @@ export async function changeWhitelist(env: Env, change: (names: string[]) => str
 		}
 	}
 	throw new WhitelistError('the whitelist kept changing; try again');
+}
+
+const REQUESTS = 'whitelist-requests.json';
+
+/** The pending whitelist requests; none when the file isn't there yet. */
+export async function getRequests(env: Env): Promise<WhitelistRequest[]> {
+	const object = await env.WEB.get(REQUESTS);
+	return object ? checkRequests(await object.json().catch(() => null)) : [];
+}
+
+/**
+ * Applies `change` to the pending requests and saves them, retrying when
+ * someone else saved in between, like changeWhitelist. Unlike whitelist.json,
+ * the file may be created: an empty list is a fine start.
+ */
+export async function changeRequests(
+	env: Env,
+	change: (requests: WhitelistRequest[]) => WhitelistRequest[]
+): Promise<WhitelistRequest[]> {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		const object = await env.WEB.get(REQUESTS);
+		const requests = object ? checkRequests(await object.json().catch(() => null)) : [];
+		const changed = change(requests);
+		if (changed === requests) return requests;
+		const saved = await env.WEB.put(REQUESTS, JSON.stringify(changed, null, 1) + '\n', {
+			// Only over the version we read. The very first write is unconditional:
+			// two first requests within the same instant could lose one, once.
+			...(object && { onlyIf: { etagMatches: object.etag } }),
+			httpMetadata: { contentType: 'application/json' }
+		});
+		if (saved) return changed;
+	}
+	throw new WhitelistError('the request list kept changing; try again');
 }
 
 /**

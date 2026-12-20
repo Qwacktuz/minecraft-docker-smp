@@ -11,7 +11,7 @@ numbers as smp.cactuz.dev.
 | `/mc start` | starter role, admins | Starts the VPS. The reply follows the run step by step until the server is up |
 | `/mc stop` | admins | Asks for confirmation, then backs up and stops it. The reply follows the run |
 | `/mc backups` | starter role, admins | The newest 5 backups, visible only to whoever asked |
-| `/mc whitelist <name>` | everyone | Asks to whitelist a player: posts the request with **Approve** / **Deny** buttons that only admins can use |
+| `/mc whitelist <name>` | everyone | Asks to whitelist a player: posts the request with **Approve** / **Deny** buttons that only admins can use, and pings the admin role |
 | `/mc unwhitelist <name>` | admins | Takes a player off the whitelist |
 
 **Admins** are members with Discord's Administrator permission, or with the
@@ -20,7 +20,14 @@ Starting is safe to hand out: the VPS stops itself after 2 hours with nobody
 online ([auto-stop.md](auto-stop.md)). Stopping kicks whoever is playing, so
 only admins can do it. A start or stop is refused while another is running.
 
-Messages from the webhook ([notifications.md](notifications.md)) keep coming as before.
+Public replies are embeds in the same colors as the webhook posts
+([notifications.md](notifications.md)): `/mc status` shows players, uptime,
+auto-stop time and hardware as fields; whitelist requests and decisions show
+the player's head (from mc-heads.net, like the website). Replies only the
+asker sees (refusals, the stop confirmation) and the admin ping stay plain
+text: a ping has to be in the message text to notify anyone.
+
+Messages from the webhook keep coming as before.
 A start from Discord also gets its "🟢 The server is up" post.
 
 ## How it works
@@ -75,7 +82,10 @@ Discord ──POST /discord──► smp.cactuz.dev (web/ Worker)
    Then right-click the server → **Copy Server ID** → `DISCORD_GUILD_ID`.
    For roles, use **Server Settings → Roles → … → Copy Role ID**:
    - the role that may start → `DISCORD_STARTER_ROLE_ID`;
-   - optionally, an admin role → `DISCORD_ADMIN_ROLE_ID`.
+   - optionally, an admin role → `DISCORD_ADMIN_ROLE_ID`. Whitelist requests ping
+     this role, so turn on **Allow anyone to @mention this role** in its
+     settings: the app has no bot user and no permissions of its own, and
+     Discord drops a mention of a role that isn't mentionable.
    Commit `web/wrangler.toml`.
 4. **Deploy.** The watchdog first, because it holds `RunProgress`, then the web app.
    The web deploy registers the `/mc` command too:
@@ -134,9 +144,23 @@ It isn't in git: the repository is public, and the list doesn't need encrypting
 never sees `app.enc.env`.
 
 **Requests.** `/mc whitelist <name>` checks the name with playerdb.co (a
-public lookup of Mojang's names) and uses Mojang's spelling. The request is
-the message itself: the name rides in its buttons, so nothing is stored until
-an admin presses **Approve**.
+public lookup of Mojang's names) and uses Mojang's spelling. Then:
+
+- The request is saved to `whitelist-requests.json` in the same bucket (name,
+  who asked, when), so deleting the Discord message doesn't lose it. `/admin`
+  lists the waiting ones with **Approve** and **Deny**. At most 25 wait at once.
+- The reply shows the request with the buttons. The name also rides in the
+  buttons, so they work even if the saved list is gone.
+- A second message pings the admin role (`DISCORD_ADMIN_ROLE_ID`). It is a
+  separate message because Discord doesn't notify for mentions added by an
+  edit, and the request is an edit of the "thinking…" reply. Its
+  `allowed_mentions` allows that one role and nothing else, so a player name
+  can't ping anyone. No role set: no ping. Asking again for a name that is
+  already waiting posts the request again without a second ping.
+- Approving or denying, in Discord or on `/admin`, removes it from the list.
+  Adding the name on `/admin` does too. A Discord message whose request was
+  settled on `/admin` keeps its buttons (the bot can't edit it after 15
+  minutes); pressing one then just says the name is already whitelisted.
 
 **Safety.** If `whitelist.json` is missing, can't be read, isn't a list of valid
 Minecraft names, or is empty, the deploy stops before touching the game.

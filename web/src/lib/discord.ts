@@ -196,8 +196,13 @@ export function backupsEmbed(backups: Backups | null, now: number, count = 5): E
 /** /mc whitelist for a name that is no Minecraft player, or is already on the list. */
 export const noSuchPlayer = (name: string) =>
 	embeds(embed({ title: '❓ No such player', description: `No Minecraft player is called **${plain(name)}**.`, color: COLORS.failed }));
-export const alreadyWhitelisted = (name: string) =>
-	embeds(embed({ title: '✅ Already whitelisted', description: `**${plain(name)}** is already on the whitelist.`, color: COLORS.up, thumbnail: head(name) }));
+export const alreadyWhitelisted = (name: string, more = '') =>
+	embed({
+		title: '✅ Already whitelisted',
+		description: `**${plain(name)}** is already on the whitelist.${more ? ` ${more}` : ''}`,
+		color: COLORS.up,
+		thumbnail: head(name)
+	});
 
 /** An approved request, or an admin's /mc unwhitelist. `applied` says when it takes effect. */
 export const whitelisted = (name: string, admin: string, applied: string) =>
@@ -254,5 +259,18 @@ export function whitelistRequest(by: string, name: string) {
 				]
 			}
 		]
+	};
+}
+
+/**
+ * The ping that tells admins a request is waiting. A follow-up, not part of the
+ * request itself: Discord doesn't notify for mentions in an edited message, and
+ * the request is an edit of the deferred reply. Only this one role may be pinged.
+ * The role must allow @mentions by anyone (or the app needs Mention All Roles).
+ */
+export function adminPing(role: string, name: string) {
+	return {
+		content: `🔔 <@&${role}>: a whitelist request for **${plain(name)}** is waiting above.`,
+		allowed_mentions: { parse: [], roles: [role] }
 	};
 }
