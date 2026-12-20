@@ -17,6 +17,7 @@ import {
 	STOP_BUTTON,
 	UPDATE_MESSAGE,
 	WHITELIST_BUTTON,
+	adminPing,
 	backupsText,
 	boardText,
 	canStart,
@@ -31,12 +32,12 @@ import {
 	type Roles
 } from '../discord';
 import { current } from '../vps';
-import { add, has, isName, remove } from '../whitelist';
+import { add, addRequest, dropRequest, has, isName, pending, remove } from '../whitelist';
 import { getBackups } from './backups';
 import type { Env } from './env';
 import { getLeaderboard, getVps } from './published';
 import { getStatusAndAddress } from './status';
-import { applyNow, changeWhitelist, getWhitelist, minecraftName } from './whitelist';
+import { applyNow, changeRequests, changeWhitelist, getWhitelist, minecraftName } from './whitelist';
 
 type Later = (work: Promise<unknown>) => void;
 
@@ -108,21 +109,31 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 		case 'whitelist': {
 			const name = sub.options.name ?? '';
 			if (!isName(name)) return refuse(`“${name}” isn't a Minecraft name.`);
-			const by = member!.user.id;
+			const user = member!.user;
 			later(
 				(async () => {
 					const { application_id, token } = interaction;
 					let reply: { content: string; components?: unknown[] };
+					let ping: string | null = null;
 					try {
 						const real = await minecraftName(name);
 						const names = await getWhitelist(env);
 						if (!real) reply = { content: `No Minecraft player is called **${plain(name)}**.` };
 						else if (names && has(names, real)) reply = { content: `**${plain(real)}** is already whitelisted.` };
-						else reply = whitelistRequest(by, real);
+						else {
+							// Saved first, so the request outlives its message. If it was already
+							// waiting, it is posted again (the old message may be gone) without a ping.
+							const request = { name: real, by: user.id, by_name: user.username, at: now() };
+							let waiting = true;
+							await changeRequests(env, (requests) => ((waiting = !!pending(requests, real)), addRequest(requests, request)));
+							reply = whitelistRequest(user.id, real);
+							if (!waiting && env.DISCORD_ADMIN_ROLE_ID) ping = real;
+						}
 					} catch (e) {
-						reply = { content: `⚠️ Couldn't check that name: ${(e as Error).message}` };
+						reply = { content: `⚠️ Couldn't ask for that: ${(e as Error).message}` };
 					}
 					await editInteraction(application_id, token, '@original', reply);
+					if (ping) await followUp(application_id, token, adminPing(env.DISCORD_ADMIN_ROLE_ID, ping));
 				})().catch((e) => console.error(JSON.stringify({ event: 'discord-whitelist-failed', error: (e as Error).message })))
 			);
 			return { type: DEFERRED_CHANNEL_MESSAGE, data: {} };
@@ -165,18 +176,44 @@ function stopConfirmed(env: Env, interaction: Interaction, later: Later) {
 	return { type: UPDATE_MESSAGE, data: { content: 'Stop confirmed.', components: [] } };
 }
 
-/** Approve or Deny under a whitelist request: admins only. */
+/** Drops a pending request; a failure only logs, since the decision itself stands. */
+async function forget(env: Env, name: string) {
+	await changeRequests(env, (requests) => (pending(requests, name) ? dropRequest(requests, name) : requests)).catch((e) =>
+		console.error(JSON.stringify({ event: 'whitelist-request-drop-failed', name, error: (e as Error).message }))
+	);
+}
+
+/**
+ * Approve or Deny under a whitelist request: admins only. The request may
+ * already have been decided on /admin; the message then says what happened.
+ */
 function whitelistDecision(env: Env, interaction: Interaction, later: Later, decision: string, name: string) {
 	if (!isAdmin(interaction.member, roles(env))) return refuse('Only admins can approve or deny whitelist requests.');
 	const admin = interaction.member!.user;
-	if (decision === 'deny')
-		return { type: UPDATE_MESSAGE, data: { content: `❌ The request for **${plain(name)}** was denied by <@${admin.id}>.`, components: [] } };
 	later(
 		(async () => {
 			const { application_id, token } = interaction;
+			if (decision === 'deny') {
+				const names = await getWhitelist(env).catch(() => null);
+				await forget(env, name);
+				const content =
+					names && has(names, name)
+						? `**${plain(name)}** is already whitelisted; take them off with \`/mc unwhitelist\` if that was a mistake.`
+						: `❌ The request for **${plain(name)}** was denied by <@${admin.id}>.`;
+				await editInteraction(application_id, token, '@original', { content, components: [] });
+				return;
+			}
 			try {
+				const before = await getWhitelist(env);
+				if (before && has(before, name)) {
+					// Approved on /admin (or added some other way) in the meantime.
+					await forget(env, name);
+					await editInteraction(application_id, token, '@original', { content: `✅ **${plain(name)}** is already whitelisted.`, components: [] });
+					return;
+				}
 				await changeWhitelist(env, (names) => add(names, name));
 				console.log(JSON.stringify({ event: 'whitelist', name, discord_user: admin.username }));
+				await forget(env, name);
 				await editInteraction(application_id, token, '@original', {
 					content: `✅ **${plain(name)}** is whitelisted (approved by <@${admin.id}>). ${await applyNow(env)}`,
 					components: []
@@ -187,7 +224,7 @@ function whitelistDecision(env: Env, interaction: Interaction, later: Later, dec
 					content: `⚠️ Couldn't whitelist **${plain(name)}**: ${(e as Error).message}`
 				});
 			}
-		})().catch((e) => console.error(JSON.stringify({ event: 'discord-approve-failed', error: (e as Error).message })))
+		})().catch((e) => console.error(JSON.stringify({ event: 'discord-decision-failed', error: (e as Error).message })))
 	);
 	return { type: DEFERRED_UPDATE_MESSAGE };
 }

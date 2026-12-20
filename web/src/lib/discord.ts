@@ -187,3 +187,16 @@ export function whitelistRequest(by: string, name: string) {
 		]
 	};
 }
+
+/**
+ * The ping that tells admins a request is waiting. A follow-up, not part of the
+ * request itself: Discord doesn't notify for mentions in an edited message, and
+ * the request is an edit of the deferred reply. Only this one role may be pinged.
+ * The role must allow @mentions by anyone (or the app needs Mention All Roles).
+ */
+export function adminPing(role: string, name: string) {
+	return {
+		content: `🔔 <@&${role}>: a whitelist request for **${plain(name)}** is waiting above.`,
+		allowed_mentions: { parse: [], roles: [role] }
+	};
+}

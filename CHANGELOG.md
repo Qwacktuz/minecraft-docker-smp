@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: whitelist requests ping the admins (2026-12-20)
+
+- `/mc whitelist <name>` now pings the admin role (`DISCORD_ADMIN_ROLE_ID`)
+  in a short second message, with only that role allowed to be mentioned.
+  The role needs **Allow anyone to @mention this role** turned on.
+- Waiting requests are kept in `whitelist-requests.json` in the web bucket and
+  listed on `/admin` with Approve and Deny, so a deleted Discord message no
+  longer loses one. Details: [docs/discord-bot.md](docs/discord-bot.md#the-whitelist).
+
 ## Unreleased: a Discord bot (2026-12-17)
 
 - `/mc status`, `/mc top [board]`, `/mc start`, `/mc stop` and `/mc backups` in
