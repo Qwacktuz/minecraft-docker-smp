@@ -6,14 +6,15 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const calls = vi.hoisted(() => ({
 	dispatch: [] as string[],
 	edits: [] as string[],
-	bodies: [] as { content: string; components?: unknown[] }[],
+	bodies: [] as { content: string; embeds?: object[]; components?: unknown[] }[],
 	whitelist: ['Alex'] as string[]
 }));
 vi.mock('../../../../watchdog/src/minecraft.js', () => ({
 	dispatch: async (_env: unknown, action: string) => void calls.dispatch.push(action),
 	runsInFlight: async () => 0,
-	editInteraction: async (_a: string, _t: string, _m: string, body: { content: string }) => {
-		calls.edits.push(body.content);
+	// The edit as text: its content and each embed's title, description and fields.
+	editInteraction: async (_a: string, _t: string, _m: string, body: { content: string; embeds?: object[] }) => {
+		calls.edits.push([body.content, ...(body.embeds ?? []).map((e) => JSON.stringify(e))].join('\n'));
 		calls.bodies.push(body);
 	},
 	followUp: async () => '999'
@@ -99,7 +100,8 @@ test('start: refused without the role, dispatched with it, then followed by RunP
 	await settle();
 	expect(calls.dispatch).toEqual(['start']);
 	expect(JSON.parse(progress[0])).toMatchObject({ action: 'start', token: 'tok', message: '@original', by: '42' });
-	expect(calls.edits[0]).toMatch(/Start requested by <@42>/);
+	expect(calls.edits[0]).toMatch(/Start requested.*<@42>/);
+	expect(calls.bodies[0]).toMatchObject({ content: '', embeds: [{ title: '⏳ Start requested' }] });
 });
 
 test('stop: the starter role is refused; an admin gets a confirmation, then the button stops', async () => {
@@ -140,6 +142,7 @@ test('anyone may ask to whitelist a real player; the request carries Approve/Den
 	expect((await handle(env, named('whitelist', 'notch') as never, later)).type).toBe(5);
 	await settle();
 	expect(calls.edits[0]).toMatch(/<@42> asks to whitelist \*\*Notch\*\*/);
+	expect(calls.edits[0]).toMatch(/mc-heads\.net\/avatar\/Notch/);
 	expect(JSON.stringify(calls.bodies[0].components)).toMatch(/wl:approve:Notch.*wl:deny:Notch/);
 	expect(calls.whitelist).toEqual(['Alex']); // nothing changes until an admin approves
 });
@@ -148,7 +151,7 @@ test('a whitelist request for nobody, someone already on it, or a bad name', asy
 	await handle(env, named('whitelist', 'Nobody') as never, later);
 	await handle(env, named('whitelist', 'alex') as never, later);
 	await settle();
-	expect(calls.edits).toEqual([expect.stringMatching(/No Minecraft player/), expect.stringMatching(/already whitelisted/)]);
+	expect(calls.edits).toEqual([expect.stringMatching(/No Minecraft player/), expect.stringMatching(/already on the whitelist/)]);
 	const bad = await handle(env, named('whitelist', 'a b') as never, later);
 	expect(bad.type).toBe(4);
 });
@@ -161,12 +164,12 @@ test('only admins approve; approving adds the name', async () => {
 	await settle();
 	expect(calls.whitelist).toEqual(['Alex', 'Notch']);
 	expect(calls.bodies.at(-1)).toMatchObject({ components: [] });
-	expect(calls.edits.at(-1)).toMatch(/Notch\*\* is whitelisted/);
+	expect(calls.edits.at(-1)).toMatch(/Notch\*\* is on the whitelist.*Approved by.*<@42>/);
 });
 
 test('deny changes nothing and removes the buttons', async () => {
 	const reply = await handle(env, decide('deny', 'Notch', ['222']) as never, later);
-	expect(reply).toMatchObject({ type: 7, data: { components: [] } });
+	expect(reply).toMatchObject({ type: 7, data: { content: '', embeds: [{ title: '❌ Request denied' }], components: [] } });
 	expect(calls.whitelist).toEqual(['Alex']);
 });
 

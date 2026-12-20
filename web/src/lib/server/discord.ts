@@ -4,7 +4,8 @@
 // the watchdog's RunProgress Durable Object (watchdog/src/progress-do.js),
 // because a Worker may only work ~30 s after it answers.
 import { dispatch, editInteraction, followUp, runsInFlight } from '../../../../watchdog/src/minecraft.js';
-import { progressText } from '../../../../watchdog/src/progress.js';
+import { embeds, type Embed } from '../../../../watchdog/src/embeds.js';
+import { progressEmbed } from '../../../../watchdog/src/progress.js';
 import {
 	APPLICATION_COMMAND,
 	CHANNEL_MESSAGE,
@@ -17,15 +18,21 @@ import {
 	STOP_BUTTON,
 	UPDATE_MESSAGE,
 	WHITELIST_BUTTON,
-	backupsText,
-	boardText,
+	alreadyWhitelisted,
+	backupsEmbed,
+	boardEmbed,
 	canStart,
+	denied,
+	failedEmbed,
 	isAdmin,
 	message,
+	noSuchPlayer,
 	plain,
-	statusText,
+	statusEmbed,
 	stopConfirmation,
 	subcommand,
+	unwhitelisted,
+	whitelisted,
 	whitelistRequest,
 	type Interaction,
 	type Roles
@@ -45,20 +52,20 @@ const roles = (env: Env): Roles => ({ starter: env.DISCORD_STARTER_ROLE_ID, admi
 const refuse = (content: string) => ({ type: CHANNEL_MESSAGE, data: message(content, { ephemeral: true }) });
 
 /**
- * Answers now (deferred: "thinking…"), then runs `work` and puts its text in
+ * Answers now (deferred: "thinking…"), then runs `work` and puts its embed in
  * the reply. An error becomes the reply too, so it never hangs at "thinking".
  */
-function deferred(interaction: Interaction, later: Later, work: () => Promise<string>, ephemeral = false) {
+function deferred(interaction: Interaction, later: Later, work: () => Promise<Embed>, ephemeral = false) {
 	later(
 		(async () => {
-			let content: string;
+			let reply: Embed;
 			try {
-				content = await work();
+				reply = await work();
 			} catch (e) {
 				console.error(JSON.stringify({ event: 'discord-failed', error: (e as Error).message }));
-				content = `⚠️ That didn't work: ${(e as Error).message}`;
+				reply = failedEmbed("⚠️ That didn't work", (e as Error).message);
 			}
-			await editInteraction(interaction.application_id, interaction.token, '@original', { content });
+			await editInteraction(interaction.application_id, interaction.token, '@original', embeds(reply));
 		})().catch((e) => console.error(JSON.stringify({ event: 'discord-edit-failed', error: (e as Error).message })))
 	);
 	return { type: DEFERRED_CHANNEL_MESSAGE, data: ephemeral ? { flags: EPHEMERAL } : {} };
@@ -66,11 +73,11 @@ function deferred(interaction: Interaction, later: Later, work: () => Promise<st
 
 /**
  * Starts the Server workflow (like /admin's buttons), then hands the reply to
- * RunProgress. Returns the reply's first text.
+ * RunProgress. Returns the reply's first embed.
  */
-async function startRun(env: Env, interaction: Interaction, action: 'start' | 'stop', messageId: string) {
+async function startRun(env: Env, interaction: Interaction, action: 'start' | 'stop', messageId: string): Promise<Embed> {
 	const user = interaction.member!.user;
-	if ((await runsInFlight(env)) > 0) return '⏳ A start or stop is already running; wait for it to finish.';
+	if ((await runsInFlight(env)) > 0) return failedEmbed('⏳ Already running', 'A start or stop is already running; wait for it to finish.');
 	const since = new Date().toISOString();
 	await dispatch(env, action);
 	console.log(JSON.stringify({ event: 'dispatch', action, discord_user: user.username, discord_id: user.id }));
@@ -85,7 +92,7 @@ async function startRun(env: Env, interaction: Interaction, action: 'start' | 's
 		// The run goes on regardless; the reply just won't follow it.
 		console.error(JSON.stringify({ event: 'progress-start-failed', error: (e as Error).message }));
 	}
-	return progressText({ action, by: user.id, host: env.HOST, run: null });
+	return progressEmbed({ action, by: user.id, host: env.HOST, run: null });
 }
 
 async function command(env: Env, interaction: Interaction, later: Later) {
@@ -95,13 +102,13 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 		case 'status':
 			return deferred(interaction, later, async () => {
 				const [{ status, address }, vps] = await Promise.all([getStatusAndAddress(env), getVps(env).catch(() => null)]);
-				return statusText(status, env.HOST, current(vps, address), now());
+				return statusEmbed(status, env.HOST, current(vps, address), now());
 			});
 		case 'top':
-			return deferred(interaction, later, async () => boardText(await getLeaderboard(env), sub.options.board ?? 'play_hours', now()));
+			return deferred(interaction, later, async () => boardEmbed(await getLeaderboard(env), sub.options.board ?? 'play_hours', now()));
 		case 'backups':
 			if (!canStart(member, roles(env))) return refuse('Only the starter role and admins can see the backups.');
-			return deferred(interaction, later, async () => backupsText(await getBackups(env), now()), true);
+			return deferred(interaction, later, async () => backupsEmbed(await getBackups(env), now()), true);
 		case 'start':
 			if (!canStart(member, roles(env))) return refuse('Only the starter role and admins can start the server.');
 			return deferred(interaction, later, () => startRun(env, interaction, 'start', '@original'));
@@ -112,15 +119,15 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 			later(
 				(async () => {
 					const { application_id, token } = interaction;
-					let reply: { content: string; components?: unknown[] };
+					let reply: { content: string; embeds: Embed[]; components?: unknown[] };
 					try {
 						const real = await minecraftName(name);
 						const names = await getWhitelist(env);
-						if (!real) reply = { content: `No Minecraft player is called **${plain(name)}**.` };
-						else if (names && has(names, real)) reply = { content: `**${plain(real)}** is already whitelisted.` };
+						if (!real) reply = noSuchPlayer(name);
+						else if (names && has(names, real)) reply = alreadyWhitelisted(real);
 						else reply = whitelistRequest(by, real);
 					} catch (e) {
-						reply = { content: `⚠️ Couldn't check that name: ${(e as Error).message}` };
+						reply = embeds(failedEmbed("⚠️ Couldn't check that name", (e as Error).message));
 					}
 					await editInteraction(application_id, token, '@original', reply);
 				})().catch((e) => console.error(JSON.stringify({ event: 'discord-whitelist-failed', error: (e as Error).message })))
@@ -134,7 +141,7 @@ async function command(env: Env, interaction: Interaction, later: Later) {
 			return deferred(interaction, later, async () => {
 				await changeWhitelist(env, (names) => remove(names, name));
 				console.log(JSON.stringify({ event: 'unwhitelist', name, discord_user: member!.user.username }));
-				return `🚫 **${plain(name)}** is off the whitelist (by <@${member!.user.id}>). ${await applyNow(env)}`;
+				return unwhitelisted(name, member!.user.id, await applyNow(env));
 			});
 		}
 		case 'stop':
@@ -152,14 +159,14 @@ function stopConfirmed(env: Env, interaction: Interaction, later: Later) {
 		(async () => {
 			const { application_id, token } = interaction;
 			// The follow-up is public; RunProgress edits it as the run goes.
-			const id = await followUp(application_id, token, { content: progressText({ action: 'stop', by: interaction.member!.user.id, host: env.HOST, run: null }) });
-			let content: string;
+			const id = await followUp(application_id, token, embeds(progressEmbed({ action: 'stop', by: interaction.member!.user.id, host: env.HOST, run: null })));
+			let reply: Embed;
 			try {
-				content = await startRun(env, interaction, 'stop', id);
+				reply = await startRun(env, interaction, 'stop', id);
 			} catch (e) {
-				content = `⚠️ The stop didn't start: ${(e as Error).message}`;
+				reply = failedEmbed("⚠️ The stop didn't start", (e as Error).message);
 			}
-			await editInteraction(application_id, token, id, { content });
+			await editInteraction(application_id, token, id, embeds(reply));
 		})().catch((e) => console.error(JSON.stringify({ event: 'discord-stop-failed', error: (e as Error).message })))
 	);
 	return { type: UPDATE_MESSAGE, data: { content: 'Stop confirmed.', components: [] } };
@@ -170,22 +177,17 @@ function whitelistDecision(env: Env, interaction: Interaction, later: Later, dec
 	if (!isAdmin(interaction.member, roles(env))) return refuse('Only admins can approve or deny whitelist requests.');
 	const admin = interaction.member!.user;
 	if (decision === 'deny')
-		return { type: UPDATE_MESSAGE, data: { content: `❌ The request for **${plain(name)}** was denied by <@${admin.id}>.`, components: [] } };
+		return { type: UPDATE_MESSAGE, data: { ...embeds(denied(name, admin.id)), components: [] } };
 	later(
 		(async () => {
 			const { application_id, token } = interaction;
 			try {
 				await changeWhitelist(env, (names) => add(names, name));
 				console.log(JSON.stringify({ event: 'whitelist', name, discord_user: admin.username }));
-				await editInteraction(application_id, token, '@original', {
-					content: `✅ **${plain(name)}** is whitelisted (approved by <@${admin.id}>). ${await applyNow(env)}`,
-					components: []
-				});
+				await editInteraction(application_id, token, '@original', { ...embeds(whitelisted(name, admin.id, await applyNow(env))), components: [] });
 			} catch (e) {
 				// The buttons stay, so it can be pressed again.
-				await editInteraction(application_id, token, '@original', {
-					content: `⚠️ Couldn't whitelist **${plain(name)}**: ${(e as Error).message}`
-				});
+				await editInteraction(application_id, token, '@original', embeds(failedEmbed(`⚠️ Couldn't whitelist ${plain(name)}`, (e as Error).message)));
 			}
 		})().catch((e) => console.error(JSON.stringify({ event: 'discord-approve-failed', error: (e as Error).message })))
 	);

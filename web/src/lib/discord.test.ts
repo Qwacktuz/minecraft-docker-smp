@@ -1,6 +1,7 @@
 import { describe as group, expect, test } from 'vitest';
 import commands from './discord-commands.json';
-import { backupsText, boardText, canStart, isAdmin, statusText, subcommand, verifySignature, type Interaction, type Member } from './discord';
+import { backupsEmbed, boardEmbed, canStart, isAdmin, statusEmbed, subcommand, verifySignature, whitelistRequest, type Interaction, type Member } from './discord';
+import { COLORS } from '../../../watchdog/src/embeds.js';
 import { BOARDS } from './leaderboard';
 import type { Status } from './status';
 
@@ -67,27 +68,30 @@ test("the registered board choices are the leaderboard's boards", () => {
 	expect(choices).toEqual(BOARDS.map((b) => [b.stat, b.title]));
 });
 
-group('statusText', () => {
+group('statusEmbed', () => {
 	const now = 1_000_000;
 	const base: Status = { state: 'online', players: 0, names: [], upSince: now - 3600, lastBusy: now - 600, stopAt: now + 6600, stopReason: 'idle', checked: now };
+	const field = (embed: { fields?: { name: string; value: string }[] }, name: string) => embed.fields?.find((f) => f.name === name)?.value;
 	test('off and starting', () => {
-		expect(statusText({ ...base, state: 'off' }, 'mc.example', null, now)).toMatch(/Offline/);
-		expect(statusText({ ...base, state: 'starting', players: null }, 'mc.example', null, now)).toMatch(/Starting up/);
+		expect(statusEmbed({ ...base, state: 'off' }, 'mc.example', null, now)).toMatchObject({ title: '⚪ Offline', color: COLORS.stopped });
+		expect(statusEmbed({ ...base, state: 'starting', players: null }, 'mc.example', null, now)).toMatchObject({ title: '🟡 Starting up' });
 	});
 	test('online and empty: when it stops itself', () => {
-		const text = statusText(base, 'mc.example', null, now);
-		expect(text).toMatch(/Online\*\* at `mc\.example`/);
-		expect(text).toMatch(/Nobody online/);
-		expect(text).toMatch(/Stops itself in 1 h 50 min \(nobody online\)/);
+		const embed = statusEmbed(base, 'mc.example', null, now);
+		expect(embed).toMatchObject({ title: '🟢 Online', description: 'Join at `mc.example`', color: COLORS.up });
+		expect(field(embed, 'Players')).toBe('Nobody online.');
+		expect(field(embed, 'Up for')).toBe('1 h');
+		expect(field(embed, 'Stops itself in')).toBe('1 h 50 min (nobody online)');
+		expect(field(embed, 'Hardware')).toBeUndefined(); // no VPS info: no empty field
 	});
 	test('online with players: names (markdown escaped) and no stop time', () => {
-		const text = statusText({ ...base, players: 3, names: ['_Steve_', 'Alex'] }, 'mc.example', null, now);
-		expect(text).toMatch(/3 online: \\_Steve\\_, Alex and 1 more/);
-		expect(text).not.toMatch(/Stops itself/);
+		const embed = statusEmbed({ ...base, players: 3, names: ['_Steve_', 'Alex'] }, 'mc.example', null, now);
+		expect(field(embed, 'Players')).toBe('3 online: \\_Steve\\_, Alex and 1 more');
+		expect(field(embed, 'Stops itself in')).toBeUndefined();
 	});
 });
 
-test('boardText lists one board in a code block', () => {
+test('boardEmbed lists one board in a code block', () => {
 	const leaderboard = {
 		updated: 900,
 		players: [
@@ -95,18 +99,25 @@ test('boardText lists one board in a code block', () => {
 			{ uuid: 's', name: 'Steve', play_hours: 3, distance_km: 0, elytra_km: 0, mined: 0, mob_kills: 0, deaths: 7 }
 		]
 	};
-	const text = boardText(leaderboard, 'deaths', 1000);
-	expect(text).toMatch(/\*\*Deaths\*\*/);
-	expect(text).toMatch(/ 1\. Steve  7\n 2\. Alex   3/);
-	expect(boardText(leaderboard, 'nonsense', 1000)).toMatch(/Playtime/);
-	expect(boardText(leaderboard, 'placed', 1000)).toMatch(/Nobody is on/);
-	expect(boardText(null, 'deaths', 1000)).toMatch(/No leaderboard yet/);
+	const embed = boardEmbed(leaderboard, 'deaths', 1000);
+	expect(embed.title).toBe('🏆 Deaths');
+	expect(embed.description).toMatch(/ 1\. Steve  7\n 2\. Alex   3/);
+	expect(embed.footer?.text).toMatch(/^As of /);
+	expect(boardEmbed(leaderboard, 'nonsense', 1000).title).toMatch(/Playtime/);
+	expect(boardEmbed(leaderboard, 'placed', 1000).description).toMatch(/Nobody is on/);
+	expect(boardEmbed(null, 'deaths', 1000).description).toMatch(/No leaderboard yet/);
 });
 
-test('backupsText shows the newest snapshots first', () => {
+test('backupsEmbed shows the newest snapshots first', () => {
 	const backups = { updated: 5000, snapshots: [{ id: 'aaaaaaaa11', time: 1000, tags: [] }, { id: 'bbbbbbbb22', time: 4000, tags: ['pre-prune'] }] };
-	const text = backupsText(backups, 5000, 5);
+	const text = backupsEmbed(backups, 5000, 5).description!;
 	expect(text.indexOf('bbbbbbbb')).toBeLessThan(text.indexOf('aaaaaaaa'));
 	expect(text).toMatch(/<t:4000:f> \(16 min ago\) \[pre-prune\]/);
-	expect(backupsText(null, 0)).toMatch(/No backup list yet/);
+	expect(backupsEmbed(null, 0).description).toMatch(/No backup list yet/);
+});
+
+test("a whitelist request shows the player's head and the buttons", () => {
+	const request = whitelistRequest('42', 'Notch');
+	expect(request.content).toBe('');
+	expect(request.embeds[0]).toMatchObject({ title: '📝 Whitelist request', thumbnail: { url: 'https://mc-heads.net/avatar/Notch/64' } });
 });

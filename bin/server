@@ -487,7 +487,9 @@ APP_DIR="$HOME/app" RESTORE="$RESTORE" BACKUPS="$BACKUPS" bash scripts/deploy.sh
   phase
   say "Running on the VPS: mc.cactuz.dev ($ipv4)"
   NOTIFY_FAILURE=
-  notify "🟢 The server is up: \`mc.cactuz.dev\`${type:+ ($(tr '[:lower:]' '[:upper:]' <<< "$type") in $location)} ($(run_origin))"
+  notify "$EMBED_UP" "🟢 The server is up" "Join at \`mc.cactuz.dev\`" \
+    Hardware "${type:+$(tr '[:lower:]' '[:upper:]' <<< "$type") in $location}" \
+    Run "$(run_origin)"
 }
 
 # Runs tofu apply with the first SERVER_TYPES x SERVER_LOCATIONS pair Hetzner
@@ -603,7 +605,7 @@ stop() {
   vault || echo "warning: could not copy the newest backup into the vault; run 'bin/server vault' later" >&2
   say "Stopped. The world is safe in R2."
   NOTIFY_FAILURE=
-  notify "🔴 The server is stopped and the world is backed up ($(run_origin))"
+  notify "$EMBED_STOPPED" "🔴 The server is stopped" "The world is backed up." Run "$(run_origin)"
 }
 
 # Deploys the idle auto-stop Worker (watchdog/) to Cloudflare with wrangler.
@@ -902,21 +904,37 @@ whitelist_apply() {
 
 # --- Discord -------------------------------------------------------------------
 
-# Posts a message to Discord when DISCORD_WEBHOOK_URL is set in
-# secrets/infra.enc.env. A failed post only warns.
+# Embed colors (the bar on the left), the same as watchdog/src/embeds.js.
+EMBED_UP=5763719       # 0x57f287 green
+EMBED_STOPPED=10070709 # 0x99aab5 grey: a normal stop, nothing wrong
+EMBED_FAILED=15548997  # 0xed4245 red
+
+# Posts an embed to Discord when DISCORD_WEBHOOK_URL is set in
+# secrets/infra.enc.env: notify COLOR TITLE DESCRIPTION [FIELD VALUE]...
+# A field with an empty value is left out. A failed post only warns.
 notify() {
   [[ "${STAGING:-}" == 1 ]] && return 0  # staging stays silent
-  secrets infra _notify "$1" || echo "warning: could not post to Discord" >&2
+  local color=$1 title=$2 description=$3 embed
+  shift 3
+  embed=$(jq -nc --argjson color "$color" --arg title "$title" --arg description "$description" \
+    --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    [$ARGS.positional | range(0; length; 2) as $i | {name: .[$i], value: .[$i + 1], inline: true}
+     | select(.value != "")] as $fields
+    | {title: $title, color: $color, timestamp: $time}
+    + (if $description == "" then {} else {description: $description} end)
+    + (if $fields == [] then {} else {fields: $fields} end)' --args "$@")
+  secrets infra _notify "$embed" || echo "warning: could not post to Discord" >&2
 }
 
-# Runs under `secrets infra`. The URL holds the webhook's token, so it goes to
-# curl in a config file, never in its arguments. Mentions are off.
+# Runs under `secrets infra`, with the embed as JSON. The URL holds the
+# webhook's token, so it goes to curl in a config file, never in its arguments.
+# Mentions are off.
 # shellcheck disable=SC2154 # DISCORD_WEBHOOK_URL comes from sops exec-env
 discord_post() {
   [[ -n "${DISCORD_WEBHOOK_URL:-}" ]] || return 0
   [[ "$DISCORD_WEBHOOK_URL" =~ ^https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]] ||
     { echo "DISCORD_WEBHOOK_URL is not a Discord webhook URL" >&2; return 1; }
-  jq -n --arg content "$1" '{content: $content, allowed_mentions: {parse: []}}' |
+  jq -n --argjson embed "$1" '{embeds: [$embed], allowed_mentions: {parse: []}}' |
     curl -fsS -m 10 -H 'content-type: application/json' --data-binary @- \
       -K <(printf 'url = "%s"\n' "$DISCORD_WEBHOOK_URL") >/dev/null
 }
@@ -924,9 +942,9 @@ discord_post() {
 # Where to read more: this run's GitHub log, or the laptop's terminal.
 run_origin() {
   if [[ -n "${GITHUB_RUN_ID:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
-    printf '[log](%s/%s/actions/runs/%s)' "${GITHUB_SERVER_URL:-https://github.com}" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+    printf '[GitHub log](%s/%s/actions/runs/%s)' "${GITHUB_SERVER_URL:-https://github.com}" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
   else
-    printf 'from the laptop'
+    printf 'From the laptop'
   fi
 }
 
@@ -940,7 +958,8 @@ notify_failure_on_exit() {
   if (( code != 0 )) && [[ -n "$NOTIFY_FAILURE" ]]; then
     local what=$NOTIFY_FAILURE
     NOTIFY_FAILURE=
-    notify "⚠️ The server $what failed${LAST_ERROR:+: $LAST_ERROR} ($(run_origin))"
+    notify "$EMBED_FAILED" "⚠️ The server $what failed" "${LAST_ERROR:-No error message; the log has the details.}" \
+      Run "$(run_origin)"
   fi
 }
 trap notify_failure_on_exit EXIT

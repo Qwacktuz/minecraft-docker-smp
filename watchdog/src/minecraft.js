@@ -95,15 +95,15 @@ export async function dispatch(env, action) {
 }
 
 /**
- * Posts a message to Discord when the DISCORD_WEBHOOK_URL secret is set
- * (bin/server watchdog). Mentions are off, so a player name can't ping anyone.
+ * Posts an embed (embeds.js) to Discord when the DISCORD_WEBHOOK_URL secret is
+ * set (bin/server watchdog). Mentions are off, so a player name can't ping anyone.
  */
-export async function notify(env, content) {
+export async function notify(env, embed) {
   if (!env.DISCORD_WEBHOOK_URL) return;
   const response = await fetch(env.DISCORD_WEBHOOK_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+    body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
   });
   if (!response.ok) throw new Error(`Discord webhook failed: ${response.status}`);
 }
