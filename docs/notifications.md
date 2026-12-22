@@ -3,19 +3,25 @@
 These are one-way posts. For the `/mc` slash command (status, start, stop),
 see [discord-bot.md](discord-bot.md).
 
-With a Discord webhook set, the server posts to a channel:
+With a Discord webhook set, the server posts an embed (a card with a colored
+bar) to a channel:
 
-| When | Message | Sent by |
-| --- | --- | --- |
-| A start finishes | 🟢 The server is up: `mc.cactuz.dev` (CX33 in hel1) | `bin/server start vps` |
-| A stop finishes | 🔴 The server is stopped and the world is backed up | `bin/server stop` |
-| A start or stop fails | ⚠️ The server start failed: *the error* ([log](...)) | `bin/server` |
-| The idle watchdog stops it | ⏹️ Auto-stop: nobody online for 120 minutes. Backing up, then shutting down the server. | the watchdog Worker |
+| When | Embed | Color | Sent by |
+| --- | --- | --- | --- |
+| A start finishes | 🟢 The server is up · Join at `mc.cactuz.dev` · Hardware: CX33 in hel1 | green | `bin/server start vps` |
+| A stop finishes | 🔴 The server is stopped · The world is backed up. | grey | `bin/server stop` |
+| A start or stop fails | ⚠️ The server start failed · *the error* | red | `bin/server` |
+| The idle watchdog stops it | ⏹️ Auto-stop · Nobody online for 120 minutes. Backing up, then shutting down the server. | yellow | the watchdog Worker |
 
-Starts and stops from the laptop, the GitHub button, the web app and the
-watchdog all post, because they all run `bin/server`. A run on GitHub links its
-log; one on the laptop says "from the laptop". Mentions are off, so a message
-can't ping anyone. A failed post only prints a warning.
+Each embed is timestamped, and the `bin/server` ones have a **Run** field: the
+GitHub log for a run on GitHub, "From the laptop" otherwise. Starts and stops
+from the laptop, the GitHub button, the web app and the watchdog all post,
+because they all run `bin/server`. Mentions are off, so a message can't ping
+anyone. A failed post only prints a warning.
+
+The colors are the same everywhere: `COLORS` in `watchdog/src/embeds.js`
+(used by the watchdog and the `/mc` bot) and `EMBED_*` in `bin/server`. Keep
+them in step.
 
 A failure is posted once the start or stop has really begun: answering "no" to
 a confirmation, or running `stop` with nothing running, posts nothing.

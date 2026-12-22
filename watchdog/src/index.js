@@ -14,6 +14,7 @@
 // state (no secrets).
 import { addUsage, decide, shouldDispatch, usageKey, vpsType } from "./logic.js";
 import { dispatch, notify, playersOnline, runsInFlight, vpsAddress } from "./minecraft.js";
+import { autoStopEmbed } from "./progress.js";
 
 // The Discord bot's run-progress timer, bound by the web app (web/wrangler.toml).
 export { RunProgress } from "./progress-do.js";
@@ -46,7 +47,7 @@ async function check(env) {
       await dispatch(env, "stop");
       state.last_dispatch = now;
       action = "requested a stop";
-      await notify(env, `⏹️ Auto-stop: ${reason}. Backing up, then shutting down the server.`).catch((e) =>
+      await notify(env, autoStopEmbed(reason, new Date(now * 1000))).catch((e) =>
         console.error(JSON.stringify({ event: "notify-failed", error: e.message })),
       );
     } else {

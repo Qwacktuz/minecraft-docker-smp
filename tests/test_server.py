@@ -670,11 +670,20 @@ class ServerTests(unittest.TestCase):
         publish = " ".join(calls[self.find(calls, "scripts/publish-status.sh")[0]]["argv"])
         self.assertIn("SERVER_TYPE=cx33 SERVER_LOCATION=hel1 SERVER_IPV4=192.0.2.1 bash scripts/publish-status.sh", publish)
 
-    def discord_posts(self, calls):
-        posts = [c for c in calls if c["argv"][0] == "curl" and '"content"' in c.get("stdin", "")]
+    def discord_embeds(self, calls):
+        posts = [c for c in calls if c["argv"][0] == "curl" and '"embeds"' in c.get("stdin", "")]
+        embeds = []
         for post in posts:
             self.assertNotIn("webhook-token", " ".join(post["argv"]))  # only in curl's config file
-        return [json.loads(p["stdin"])["content"] for p in posts]
+            body = json.loads(post["stdin"])
+            self.assertEqual(body["allowed_mentions"], {"parse": []})  # a post can't ping anyone
+            [embed] = body["embeds"]
+            self.assertRegex(embed.pop("timestamp"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+            embeds.append(embed)
+        return embeds
+
+    def discord_posts(self, calls):
+        return [e["title"] for e in self.discord_embeds(calls)]
 
     def whitelist(self):
         return json.loads(Path(f"{self.log}.whitelist").read_text())
@@ -745,20 +754,25 @@ class ServerTests(unittest.TestCase):
     def test_start_vps_posts_to_discord(self):
         result, calls = self.run_server("start", "vps", DISCORD="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.discord_posts(calls),
-                         ["🟢 The server is up: `mc.cactuz.dev` (CX33 in hel1) (from the laptop)"])
+        self.assertEqual(self.discord_embeds(calls), [{
+            "title": "🟢 The server is up", "color": 0x57f287, "description": "Join at `mc.cactuz.dev`",
+            "fields": [{"name": "Hardware", "value": "CX33 in hel1", "inline": True},
+                       {"name": "Run", "value": "From the laptop", "inline": True}]}])
 
     def test_failed_start_posts_the_error_with_the_run_log(self):
         result, calls = self.run_server("start", "vps", DISCORD="1", APPLY_FAIL="1",
                                         GITHUB_RUN_ID="42", GITHUB_REPOSITORY="o/r")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.discord_posts(calls), [
-            "⚠️ The server start failed: tofu apply failed ([log](https://github.com/o/r/actions/runs/42))"])
+        self.assertEqual(self.discord_embeds(calls), [{
+            "title": "⚠️ The server start failed", "color": 0xed4245, "description": "tofu apply failed",
+            "fields": [{"name": "Run", "value": "[GitHub log](https://github.com/o/r/actions/runs/42)", "inline": True}]}])
 
     def test_stop_posts_to_discord(self):
         result, calls = self.run_server("stop", VPS="1", DISCORD="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.discord_posts(calls), ["🔴 The server is stopped and the world is backed up (from the laptop)"])
+        self.assertEqual(self.discord_embeds(calls), [{
+            "title": "🔴 The server is stopped", "color": 0x99aab5, "description": "The world is backed up.",
+            "fields": [{"name": "Run", "value": "From the laptop", "inline": True}]}])
 
     def test_failed_stop_posts_to_discord(self):
         result, calls = self.run_server("stop", BACKUP_FAIL="1", VPS="1", DISCORD="1")

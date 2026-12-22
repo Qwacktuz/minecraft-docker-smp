@@ -8,7 +8,8 @@
 // PROGRESS binding (script_name = this Worker) and POSTs it the job.
 import { DurableObject } from "cloudflare:workers";
 import { editInteraction, github, recentRuns } from "./minecraft.js";
-import { handOffText, isDone, pickRun, progressText, serverSteps } from "./progress.js";
+import { embeds } from "./embeds.js";
+import { handOff, isDone, pickRun, progressEmbed, serverSteps } from "./progress.js";
 
 const POLL_SECONDS = 10;
 const EDITABLE_MS = 14 * 60_000; // Discord's limit is 15 minutes
@@ -41,11 +42,13 @@ export class RunProgress extends DurableObject {
       console.error(JSON.stringify({ event: "progress-github-failed", error: e.message }));
     }
     const late = Date.now() >= job.deadline;
-    let text = progressText({ action: job.action, by: job.by, host: env.HOST, run, steps });
-    if (late && !isDone(run)) text = handOffText(text, run);
+    let embedded = progressEmbed({ action: job.action, by: job.by, host: env.HOST, run, steps });
+    if (late && !isDone(run)) embedded = handOff(embedded, run);
+    // Edit only when something changed; job.last is the embed as JSON.
+    const text = JSON.stringify(embedded);
     if (text !== job.last) {
       try {
-        await editInteraction(job.application_id, job.token, job.message, { content: text });
+        await editInteraction(job.application_id, job.token, job.message, embeds(embedded));
         job.last = text;
       } catch (e) {
         console.error(JSON.stringify({ event: "progress-edit-failed", error: e.message }));

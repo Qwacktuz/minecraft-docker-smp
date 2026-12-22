@@ -6,14 +6,14 @@ import { getRuns } from '#lib/server/runs.ts';
 import { getPlayers, getStorage, getVps } from '#lib/server/published.ts';
 import { getStatusAndAddress } from '#lib/server/status.ts';
 import { getUsage } from '#lib/server/usage.ts';
-import { applyNow, changeWhitelist, getWhitelist } from '#lib/server/whitelist.ts';
-import { add, isName, remove } from '#lib/whitelist.ts';
+import { applyNow, changeRequests, changeWhitelist, getRequests, getWhitelist } from '#lib/server/whitelist.ts';
+import { add, dropRequest, isName, pending, remove } from '#lib/whitelist.ts';
 import { summarize } from '#lib/storage.ts';
 import { current } from '#lib/vps.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
-	const [{ status, address }, runs, backups, vps, players, usage, storage, whitelist] = await Promise.all([
+	const [{ status, address }, runs, backups, vps, players, usage, storage, whitelist, requests] = await Promise.all([
 		getStatusAndAddress(env),
 		getRuns(env).catch((e: Error) => e.message),
 		getBackups(env).catch(() => null),
@@ -21,7 +21,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		getPlayers(env).catch(() => null),
 		getUsage(env).catch(() => null),
 		getStorage(env).catch(() => null),
-		getWhitelist(env).catch(() => null)
+		getWhitelist(env).catch(() => null),
+		getRequests(env).catch(() => [])
 	]);
 	return {
 		admin: locals.admin,
@@ -33,6 +34,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		usage,
 		storage: summarize(storage),
 		whitelist,
+		requests,
 		host: env.HOST
 	};
 };
@@ -52,16 +54,19 @@ async function run(action: 'start' | 'stop', admin?: string) {
 }
 
 // whitelist.json in the web bucket (docs/discord-bot.md#the-whitelist), like
-// `server whitelist add|remove` and the Discord bot. It applies at the next start.
-async function editWhitelist(request: Request, action: 'add' | 'remove', admin?: string) {
+// `server whitelist add|remove` and the Discord bot. Adding a name also settles
+// its pending /mc whitelist request; denying only drops the request.
+async function editWhitelist(request: Request, action: 'add' | 'remove' | 'deny', admin?: string) {
 	const name = String((await request.formData()).get('name') ?? '').trim();
 	if (!isName(name)) return fail(400, { whitelist: `“${name}” isn't a Minecraft name.`, failed: true });
 	try {
-		await changeWhitelist(env, (names) => (action === 'add' ? add(names, name) : remove(names, name)));
+		if (action !== 'deny') await changeWhitelist(env, (names) => (action === 'add' ? add(names, name) : remove(names, name)));
+		if (action !== 'remove') await changeRequests(env, (requests) => (pending(requests, name) ? dropRequest(requests, name) : requests));
 	} catch (e) {
 		return fail(400, { whitelist: (e as Error).message, failed: true });
 	}
-	console.log(JSON.stringify({ event: action === 'add' ? 'whitelist' : 'unwhitelist', name, admin }));
+	console.log(JSON.stringify({ event: { add: 'whitelist', remove: 'unwhitelist', deny: 'whitelist-deny' }[action], name, admin }));
+	if (action === 'deny') return { whitelist: `Denied the request for ${name}.` };
 	return { whitelist: `${action === 'add' ? 'Added' : 'Removed'} ${name}. ${await applyNow(env)}` };
 }
 
@@ -69,5 +74,6 @@ export const actions: Actions = {
 	start: ({ locals }) => run('start', locals.admin),
 	stop: ({ locals }) => run('stop', locals.admin),
 	whitelistAdd: ({ request, locals }) => editWhitelist(request, 'add', locals.admin),
-	whitelistRemove: ({ request, locals }) => editWhitelist(request, 'remove', locals.admin)
+	whitelistRemove: ({ request, locals }) => editWhitelist(request, 'remove', locals.admin),
+	whitelistDeny: ({ request, locals }) => editWhitelist(request, 'deny', locals.admin)
 };

@@ -1,6 +1,8 @@
 // The Discord bot (routes/discord/): request signatures, who may do what, and
-// the replies' text. Pure, so it runs in tests; the Worker side is in
-// server/discord.ts.
+// the replies. Public replies are embeds (watchdog/src/embeds.js, shared with the
+// webhook posts); refusals and confirmations only the asker sees stay plain text.
+// Pure, so it runs in tests; the Worker side is in server/discord.ts.
+import { COLORS, embed, embeds, type Embed } from '../../../watchdog/src/embeds.js';
 import { BOARDS, top, type Leaderboard } from './leaderboard';
 import { duration, type Status } from './status';
 import { place, summary, type Vps } from './vps';
@@ -107,6 +109,7 @@ export function subcommand(interaction: Interaction): { name: string; options: R
 
 export interface Message {
 	content: string;
+	embeds?: Embed[];
 	flags?: number;
 	components?: unknown[];
 	allowed_mentions: { parse: never[] };
@@ -120,48 +123,112 @@ export function message(content: string, { ephemeral = false, components }: { ep
 /** Discord's markdown would turn names like _x_ into italics. */
 export const plain = (text: string) => text.replace(/([\\*_`~|>])/g, '\\$1');
 
+/** A player's head, for a whitelist embed's corner. The name is already checked (isName). */
+const head = (name: string) => `https://mc-heads.net/avatar/${encodeURIComponent(name)}/64`;
+
+/** An embed for something that went wrong. */
+export const failedEmbed = (title: string, description: string) => embed({ title, description, color: COLORS.failed });
+
 /** The /mc status reply. */
-export function statusText(status: Status, host: string, vps: Vps | null, now: number): string {
-	if (status.state === 'off') return '⚪ **Offline.** The server is asleep; someone with the starter role can `/mc start` it.';
-	if (status.state === 'starting') return `🟡 **Starting up.** The VPS is there, but the game isn't answering yet.`;
-	const lines = [`🟢 **Online** at \`${host}\``];
+export function statusEmbed(status: Status, host: string, vps: Vps | null, now: number): Embed {
+	if (status.state === 'off')
+		return embed({
+			title: '⚪ Offline',
+			description: 'The server is asleep; someone with the starter role can `/mc start` it.',
+			color: COLORS.stopped
+		});
+	if (status.state === 'starting')
+		return embed({ title: '🟡 Starting up', description: "The VPS is there, but the game isn't answering yet.", color: COLORS.warning });
 	const players = status.players ?? 0;
-	if (players === 0) lines.push('Nobody online.');
-	else {
+	let online = 'Nobody online.';
+	if (players) {
 		const names = status.names.map(plain).join(', ');
 		const more = players > status.names.length ? ` and ${players - status.names.length} more` : '';
-		lines.push(`${players} online: ${names || 'names hidden'}${names ? more : ''}`);
+		online = `${players} online: ${names || 'names hidden'}${names ? more : ''}`;
 	}
-	if (status.upSince) lines.push(`Up for ${duration(now - status.upSince)}.`);
-	if (!players && status.stopAt) {
-		const why = status.stopReason === 'idle' ? 'nobody online' : 'the uptime limit';
-		lines.push(`Stops itself in ${duration(status.stopAt - now)} (${why}).`);
-	}
-	if (vps) lines.push(`${summary(vps)} · ${place(vps.location)}`);
-	return lines.join('\n');
+	const why = status.stopReason === 'idle' ? 'nobody online' : 'the uptime limit';
+	return embed({
+		title: '🟢 Online',
+		description: `Join at \`${host}\``,
+		color: COLORS.up,
+		fields: [
+			{ name: 'Players', value: online, inline: false },
+			{ name: 'Up for', value: status.upSince ? duration(now - status.upSince) : '' },
+			{ name: 'Stops itself in', value: !players && status.stopAt ? `${duration(status.stopAt - now)} (${why})` : '' },
+			{ name: 'Hardware', value: vps ? `${summary(vps)} · ${place(vps.location)}` : '' }
+		]
+	});
 }
 
 /** The /mc top reply: one board, ranks and values in a code block so they line up. */
-export function boardText(leaderboard: Leaderboard | null, stat: string, now: number): string {
+export function boardEmbed(leaderboard: Leaderboard | null, stat: string, now: number): Embed {
 	const board = BOARDS.find((b) => b.stat === stat) ?? BOARDS[0];
-	if (!leaderboard) return 'No leaderboard yet: it is written at every start and stop.';
+	if (!leaderboard) return embed({ description: 'No leaderboard yet: it is written at every start and stop.', color: COLORS.info });
 	const entries = top(leaderboard.players, board.stat);
-	if (!entries.length) return `Nobody is on **${board.title}** yet.`;
+	if (!entries.length) return embed({ title: `🏆 ${board.title}`, description: 'Nobody is on this board yet.', color: COLORS.info });
 	const width = Math.max(...entries.map((e) => e.name.length));
 	const rows = entries.map((e) => `${String(e.rank).padStart(2)}. ${e.name.padEnd(width)}  ${board.format(e.value)}`);
-	return `🏆 **${board.title}** (as of ${duration(now - leaderboard.updated)} ago)\n\`\`\`\n${rows.join('\n')}\n\`\`\``;
+	return embed({
+		title: `🏆 ${board.title}`,
+		description: `\`\`\`\n${rows.join('\n')}\n\`\`\``,
+		color: COLORS.info,
+		footer: `As of ${duration(now - leaderboard.updated)} ago`
+	});
 }
 
 /** The /mc backups reply: the newest few snapshots. */
-export function backupsText(backups: Backups | null, now: number, count = 5): string {
-	if (!backups || !backups.snapshots.length) return 'No backup list yet: it is written at every start and stop.';
+export function backupsEmbed(backups: Backups | null, now: number, count = 5): Embed {
+	if (!backups || !backups.snapshots.length)
+		return embed({ description: 'No backup list yet: it is written at every start and stop.', color: COLORS.info });
 	const newest = [...backups.snapshots].sort((a, b) => b.time - a.time).slice(0, count);
 	const rows = newest.map((s) => {
 		const tags = s.tags.length ? ` [${s.tags.join(', ')}]` : '';
 		return `\`${s.id.slice(0, 8)}\` <t:${s.time}:f> (${duration(now - s.time)} ago)${tags}`;
 	});
-	return [`💾 **Newest backups** (list from ${duration(now - backups.updated)} ago)`, ...rows].join('\n');
+	return embed({
+		title: '💾 Newest backups',
+		description: rows.join('\n'),
+		color: COLORS.info,
+		footer: `List from ${duration(now - backups.updated)} ago`
+	});
 }
+
+/** /mc whitelist for a name that is no Minecraft player, or is already on the list. */
+export const noSuchPlayer = (name: string) =>
+	embeds(embed({ title: '❓ No such player', description: `No Minecraft player is called **${plain(name)}**.`, color: COLORS.failed }));
+export const alreadyWhitelisted = (name: string, more = '') =>
+	embed({
+		title: '✅ Already whitelisted',
+		description: `**${plain(name)}** is already on the whitelist.${more ? ` ${more}` : ''}`,
+		color: COLORS.up,
+		thumbnail: head(name)
+	});
+
+/** An approved request, or an admin's /mc unwhitelist. `applied` says when it takes effect. */
+export const whitelisted = (name: string, admin: string, applied: string) =>
+	embed({
+		title: '✅ Whitelisted',
+		description: `**${plain(name)}** is on the whitelist. ${applied}`,
+		color: COLORS.up,
+		thumbnail: head(name),
+		fields: [{ name: 'Approved by', value: `<@${admin}>` }]
+	});
+export const denied = (name: string, admin: string) =>
+	embed({
+		title: '❌ Request denied',
+		description: `The request for **${plain(name)}** was denied.`,
+		color: COLORS.failed,
+		thumbnail: head(name),
+		fields: [{ name: 'Denied by', value: `<@${admin}>` }]
+	});
+export const unwhitelisted = (name: string, admin: string, applied: string) =>
+	embed({
+		title: '🚫 Off the whitelist',
+		description: `**${plain(name)}** is off the whitelist. ${applied}`,
+		color: COLORS.stopped,
+		thumbnail: head(name),
+		fields: [{ name: 'By', value: `<@${admin}>` }]
+	});
 
 /** The stop confirmation's button; its custom_id comes back as a MESSAGE_COMPONENT interaction. */
 export const STOP_BUTTON = 'mc:stop';
@@ -175,7 +242,14 @@ export const stopConfirmation = () =>
 export const WHITELIST_BUTTON = /^wl:(approve|deny):([A-Za-z0-9_]{1,16})$/;
 export function whitelistRequest(by: string, name: string) {
 	return {
-		content: `📝 <@${by}> asks to whitelist **${plain(name)}**. An admin can approve it.`,
+		...embeds(
+			embed({
+				title: '📝 Whitelist request',
+				description: `<@${by}> asks to whitelist **${plain(name)}**. An admin can approve it.`,
+				color: COLORS.working,
+				thumbnail: head(name)
+			})
+		),
 		components: [
 			{
 				type: 1,
@@ -185,5 +259,18 @@ export function whitelistRequest(by: string, name: string) {
 				]
 			}
 		]
+	};
+}
+
+/**
+ * The ping that tells admins a request is waiting. A follow-up, not part of the
+ * request itself: Discord doesn't notify for mentions in an edited message, and
+ * the request is an edit of the deferred reply. Only this one role may be pinged.
+ * The role must allow @mentions by anyone (or the app needs Mention All Roles).
+ */
+export function adminPing(role: string, name: string) {
+	return {
+		content: `🔔 <@&${role}>: a whitelist request for **${plain(name)}** is waiting above.`,
+		allowed_mentions: { parse: [], roles: [role] }
 	};
 }

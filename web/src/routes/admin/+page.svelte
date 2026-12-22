@@ -287,6 +287,34 @@
 			</table>
 		</div>
 	{/if}
+	{#if data.requests.length}
+		<h3>Waiting for approval</h3>
+		<p class="muted" style="font-size:0.85rem">
+			Asked for with <code>/mc whitelist</code>. Approving here works like the Discord buttons; the Discord
+			message keeps its buttons, and pressing them later only says it was settled.
+		</p>
+		<div class="table-wrap">
+			<table>
+				<thead><tr><th>Player</th><th>Asked by</th><th>When</th><th></th></tr></thead>
+				<tbody>
+					{#each data.requests as request (request.name)}
+						<tr>
+							<td>{request.name}</td>
+							<td>{request.by_name}</td>
+							<td>{ago(request.at)}</td>
+							<td>
+								<form method="POST" use:enhance class="names" style="margin:0">
+									<input type="hidden" name="name" value={request.name} />
+									<button class="primary" formaction="?/whitelistAdd">Approve</button>
+									<button formaction="?/whitelistDeny">Deny</button>
+								</form>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
 	<h3>whitelist.json</h3>
 	<p class="muted" style="font-size:0.85rem">
 		The list the next start uses (above: what the server had at its last start or stop). Every start

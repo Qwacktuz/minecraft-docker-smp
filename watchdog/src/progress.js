@@ -1,5 +1,6 @@
 // What the Discord bot's reply says while a start or stop runs (web/src/routes/discord/).
 // Pure, so it runs in tests; RunProgress (progress-do.js) polls GitHub and edits the reply.
+import { COLORS, embed } from "./embeds.js";
 
 // GitHub's own bookkeeping steps say nothing about the server.
 const BOOKKEEPING = /^(Set up job|Complete job|Post )/;
@@ -24,33 +25,55 @@ export function serverSteps(jobs) {
 
 export const isDone = (run) => run?.status === "completed";
 
+/** Who pressed it: a Discord user id becomes a mention, which shows the name without pinging. */
+const byField = (by) => ({ name: "By", value: by ? `<@${by}>` : "" });
+const logField = (run) => ({ name: "Log", value: run ? `[GitHub run](${run.html_url})` : "" });
+
 /**
- * The reply's text. `by` is a Discord user id (mentions are off, so it shows
- * the name without pinging), `host` the game's address.
+ * The reply's embed (embeds.js). `by` is a Discord user id, `host` the game's
+ * address.
  */
-export function progressText({ action, by, host, run, steps = [] }) {
-  const who = by ? ` by <@${by}>` : "";
+export function progressEmbed({ action, by, host, run, steps = [] }) {
   const verb = action === "start" ? "Start" : "Stop";
-  const log = run ? ` ([log](${run.html_url}))` : "";
-  if (!run) return `⏳ ${verb} requested${who}. Waiting for GitHub to pick it up…`;
+  const fields = [byField(by), logField(run)];
+  if (!run)
+    return embed({ title: `⏳ ${verb} requested`, description: "Waiting for GitHub to pick it up…", color: COLORS.working, fields });
   if (run.status === "completed") {
     if (run.conclusion === "success")
       return action === "start"
-        ? `🟢 The server is up: \`${host}\`${log}`
-        : `🔴 The server is stopped and the world is backed up${log}`;
+        ? embed({ title: "🟢 The server is up", description: `Join at \`${host}\``, color: COLORS.up, fields })
+        : embed({ title: "🔴 The server is stopped", description: "The world is backed up.", color: COLORS.stopped, fields });
     const failed = steps.find((step) => step.conclusion === "failure");
-    const where = failed ? ` at “${failed.name}”` : "";
-    return `⚠️ The ${action} ${run.conclusion === "cancelled" ? "was cancelled" : "failed"}${where}${log}`;
+    const what = run.conclusion === "cancelled" ? "was cancelled" : "failed";
+    return embed({
+      title: `⚠️ The ${action} ${what}`,
+      description: failed ? `At the step “${failed.name}”.` : "The log has the details.",
+      color: COLORS.failed,
+      fields,
+    });
   }
-  const current = steps.findIndex((step) => step.status !== "completed");
-  const step = current === -1 ? "" : ` — step ${current + 1}/${steps.length}: ${steps[current].name}`;
-  const doing = action === "start" ? "Starting the server" : "Backing up and stopping the server";
   if (run.status === "queued" || run.status === "waiting" || run.status === "pending")
-    return `⏳ ${verb} requested${who}: waiting for a GitHub runner${log}`;
-  return `⏳ ${doing}${who}${step}${log}`;
+    return embed({ title: `⏳ ${verb} requested`, description: "Waiting for a GitHub runner…", color: COLORS.working, fields });
+  const current = steps.findIndex((step) => step.status !== "completed");
+  const step = current === -1 ? "" : `${current + 1}/${steps.length}: ${steps[current].name}`;
+  return embed({
+    title: action === "start" ? "⏳ Starting the server" : "⏳ Backing up and stopping the server",
+    color: COLORS.working,
+    fields: [byField(by), { name: "Step", value: step }, logField(run)],
+  });
 }
 
-/** The text once the reply can no longer be edited (Discord's 15-minute limit). */
-export function handOffText(text, run) {
-  return run ? `${text}\nStill going after 14 minutes; the [log](${run.html_url}) has the rest.` : text;
+/** The embed once the reply can no longer be edited (Discord's 15-minute limit). */
+export function handOff(embedded, run) {
+  return run ? { ...embedded, footer: { text: "Still going after 14 minutes; the log has the rest." } } : embedded;
+}
+
+/** The watchdog's webhook post when it stops an idle (or too long running) server. */
+export function autoStopEmbed(reason, when) {
+  return embed({
+    title: "⏹️ Auto-stop",
+    description: `${reason[0].toUpperCase()}${reason.slice(1)}. Backing up, then shutting down the server.`,
+    color: COLORS.warning,
+    timestamp: when.toISOString(),
+  });
 }
