@@ -69,7 +69,7 @@ services:
       MODRINTH_PROJECTS: |
         datapack:skull-portable:iVVgIoCY # 1.3.4-mc26.3
 
-        fabric-api:wlxCP3za # 0.169.4+26.3
+        fabric-api:uim1dISX # 0.170.0+26.3
         fabric-language-kotlin:5gm6MHc3 # 1.14.4+kotlin.2.5.0
 
         asynclogger:3Klv7aWV # 2.2.3+26.1.2-fabric (works on the server)
@@ -95,8 +95,8 @@ services:
         syncmatica:uT7TJ2Wp # 0.3.20
         servux:ugTgbDlF # 0.12.3
         carpet:yt9oDFOj # 26.3
-        carpet-tis-addition:3SJ42ch0 # v1.85.1-mc26.3
-        gca:8yK6Cys7 # v2.12.10+build.105
+        carpet-tis-addition:XeQrIBsH # v1.85.2-mc26.3
+        gca:jwP7NGo6 # v2.12.11+build.107
         no-chat-reports:e3GIS0Ep # Fabric-MC26.3-v2.21.3
         # No chunky: pre-generated chunks are exactly what pruning deletes (docs/pruning.md).
         packet-fixer:dTKbGYbb # 3.3.6
