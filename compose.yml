@@ -78,7 +78,7 @@ services:
         ferrite-core:d5ddUdiB # 9.0.0-fabric
         lithium:W9og9eYF # mc26.3-0.26.6-fabric
         scalablelux:Rk0njkTn # 0.3.0-alpha.0.7+26.3 [alpha]
-        c2me-fabric:uJXIGMNg # 0.4.2-alpha.0.126+26.3 [alpha]
+        c2me-fabric:JlCCrfKD # 0.4.2-alpha.0.134+26.3 [alpha]
         servercore:YNdFPSov # 1.5.21+26.3
         alternate-current:nSBWPz6x # mc26.3-1.9.0
         clumps:J4I1wxJZ # 26.3.2
@@ -86,7 +86,7 @@ services:
         forge-config-api-port:JpKvrr9J # 26.3.1 (needed by get-it-together-drops)
         lmd:a3ISt6Ob # 1.26.11.1
         almanac:mSuvUaBg # 1.26.11.1 (needed by lmd)
-        modernfix-mvus:SNAb2xVu # 5.27.21-build.2
+        modernfix-mvus:ePSrE1Ng # 5.29.1-build.2+mc26.3
 
         bookshelf-inspector:ShIoLf04 # 2.4+26.3
         cloth-config:vlfDgGDj # 26.3.172+fabric (needed by bookshelf-inspector)
@@ -96,7 +96,7 @@ services:
         servux:ugTgbDlF # 0.12.3
         carpet:yt9oDFOj # 26.3
         carpet-tis-addition:XeQrIBsH # v1.85.2-mc26.3
-        gca:jwP7NGo6 # v2.12.11+build.107
+        gca:O7YexSaP # v2.12.12+build.108
         no-chat-reports:e3GIS0Ep # Fabric-MC26.3-v2.21.3
         # No chunky: pre-generated chunks are exactly what pruning deletes (docs/pruning.md).
         packet-fixer:dTKbGYbb # 3.3.6
